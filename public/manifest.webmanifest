@@ -1,0 +1,9 @@
+{
+  "name": "GATE Tracker",
+  "short_name": "GATE",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4F0ED",
+  "theme_color": "#201D1E",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
