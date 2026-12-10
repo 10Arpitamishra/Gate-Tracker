@@ -1,32 +1,36 @@
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { MilestonesCard } from '../components/Milestones';
+import { CyclesPanel } from './Cycles';
 import { Icon } from '../components/icons';
 import { Alert, Badge, Card, Check, Field, NumInput, PageHead, Seg, Tabs } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { EC_SYLLABUS } from '../data/syllabus-ec';
 import { download, toCSV } from '../lib/csv';
-import { DAY_SHORT, fmtDate, isValidISO, isValidTime } from '../lib/dates';
-import { PAPERS, DEFAULT_REVISION_INTERVALS, hasBuiltInSyllabus, modeForPreference, paperName } from '../lib/defaults';
+import { DAY_SHORT, fmtDate, isValidISO } from '../lib/dates';
+import { PAPERS, DEFAULT_REVISION_INTERVALS, hasBuiltInSyllabus, paperName } from '../lib/defaults';
 import { toOutline } from '../lib/outline';
 import { ancestors, topicCalc } from '../lib/syllabus';
-import { DASH_SECTIONS, STATUSES, type AppData, type Cycle, type MockPattern, type Theme } from '../lib/types';
+import { STATUSES, type AppData, type Cycle, type MockPattern, type Theme } from '../lib/types';
 import * as A from '../store/actions';
 import { applyBackup, cloudConfigured, eraseAll, exportJson, readBackup, signInWithEmail, signOut, syncNow, useCycle, useData, useSaveStatus } from '../store/store';
 import { exportsFor } from './exports';
 
-type Tab = 'exam' | 'plan' | 'mock' | 'look' | 'syllabus' | 'data';
+type Tab = 'exam' | 'cycles' | 'mock' | 'syllabus' | 'look' | 'data';
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<Tab>('exam');
+  const [params, setParams] = useSearchParams();
+  const tab = (['exam', 'cycles', 'mock', 'syllabus', 'look', 'data'].includes(params.get('tab') ?? '') ? params.get('tab') : 'exam') as Tab;
+  const setTab = (t: Tab) => setParams(t === 'exam' ? {} : { tab: t }, { replace: true });
   return (
     <div className="page">
       <PageHead title="Settings" sub="Everything here can be changed at any time. Your records are never rewritten." />
       <Tabs value={tab} onChange={setTab} tabs={[
-        { value: 'exam', label: 'Exam & routine' }, { value: 'plan', label: 'Study plan' }, { value: 'mock', label: 'Mock tests' },
-        { value: 'look', label: 'Personalise' }, { value: 'syllabus', label: 'Syllabus' }, { value: 'data', label: 'Backup & data' },
+        { value: 'exam', label: 'Exam & routine' }, { value: 'cycles', label: 'Exam cycles' }, { value: 'mock', label: 'Mock tests' },
+        { value: 'syllabus', label: 'Syllabus' }, { value: 'look', label: 'Appearance' }, { value: 'data', label: 'Backup & data' },
       ]} />
       {tab === 'exam' && <ExamSettings />}
-      {tab === 'plan' && <PlanSettings />}
+      {tab === 'cycles' && <CyclesPanel />}
       {tab === 'mock' && <MockSettings />}
       {tab === 'look' && <LookSettings />}
       {tab === 'syllabus' && <SyllabusSettings />}
@@ -46,7 +50,6 @@ function ExamSettings() {
   if (c.officialDate && !isValidISO(c.officialDate)) errs.push('Official date is not valid.');
   if (!isValidISO(c.startDate)) errs.push('Start date is not valid.');
   if (!(c.hoursPerDay > 0 && c.hoursPerDay <= 24)) errs.push('Study hours must be between 0 and 24.');
-  if (!isValidTime(c.wakeTime) || !isValidTime(c.sleepTime)) errs.push('Enter valid wake-up and sleep times.');
   if (!c.studyDays.length) errs.push('Choose at least one study day.');
   const save = () => {
     if (errs.length) return;
@@ -77,51 +80,15 @@ function ExamSettings() {
         {c.paper !== v.cycle.paper && <Alert tone="info">Changing the paper doesn’t replace your syllabus. {hasBuiltInSyllabus(c.paper) ? `Load the built-in ${c.paper} syllabus in Settings → Syllabus,` : `Import the ${c.paper} syllabus in Settings → Syllabus,`} or create a new exam cycle for it.</Alert>}
       </Card>
 
-      <Card title="Daily routine">
+      <Card title="Routine">
         <div className="stack">
           <Field group label="Study days (the rest are rest days)">
             <div className="chip-row">{DAY_SHORT.map((d, i) => <button type="button" key={d} className={`chip-btn ${c.studyDays.includes(i) ? 'on' : ''}`} aria-pressed={c.studyDays.includes(i)} onClick={() => toggleDay(i)}>{d}</button>)}</div>
           </Field>
-          <div className="form-grid">
-            <Field label="Wake-up time"><input className="input" type="time" value={c.wakeTime} onChange={(e) => setC({ ...c, wakeTime: e.target.value })} /></Field>
-            <Field label="Sleep time"><input className="input" type="time" value={c.sleepTime} onChange={(e) => setC({ ...c, sleepTime: e.target.value })} /></Field>
-          </div>
-          <p className="small muted">Work, college, coaching and personal commitments go in your <Link to="/timetable">weekly timetable</Link>, so suggestions and catch-up plans avoid them.</p>
-        </div>
-      </Card>
-
-      <Card title="Planning">
-        <div className="stack">
-          <Field label="Planning preference">
-            <select className="select" value={c.planningPreference} onChange={(e) => { const p = e.target.value as Cycle['planningPreference']; const m = modeForPreference(p); setC({ ...c, planningPreference: p, planningMode: m, autoTimetable: m === 'automatic' }); }}>
-              <option value="custom">Custom — I create my own timetable</option>
-              <option value="suggest">Suggest a timetable for me</option>
-              <option value="suggest-edit">Suggest a timetable that I can edit</option>
-            </select>
+          <Check checked={c.copyWeeklyTimetable} onChange={(copyWeeklyTimetable) => setC({ ...c, copyWeeklyTimetable })}>Copy my weekly schedule into each new day</Check>
+          <Field label="A topic counts as completed from">
+            <select className="select" value={c.completedFrom} onChange={(e) => setC({ ...c, completedFrom: Number(e.target.value) })}>{STATUSES.slice(1).map((s, i) => <option key={s} value={i + 1}>{s}</option>)}</select>
           </Field>
-          <Field group label="Planning mode">
-            <Seg value={c.planningMode} label="Planning mode" onChange={(m) => setC({ ...c, planningMode: m, autoTimetable: m === 'automatic' ? c.autoTimetable : false })} options={[{ value: 'manual', label: 'Manual' }, { value: 'automatic', label: 'Automatic' }, { value: 'hybrid', label: 'Hybrid' }]} />
-          </Field>
-          <p className="small muted">
-            {c.planningMode === 'manual' && 'Manual: you create every session. Nothing is ever generated for you.'}
-            {c.planningMode === 'automatic' && 'Automatic: days with no study sessions can be filled with a suggested plan. Days you planned yourself are never changed.'}
-            {c.planningMode === 'hybrid' && 'Hybrid: ask for a suggested plan, review and edit it, then add the parts you want.'}
-          </p>
-          {c.planningMode === 'automatic' && <Check checked={c.autoTimetable} onChange={(autoTimetable) => setC({ ...c, autoTimetable })}>Fill empty days automatically each morning</Check>}
-          <Check checked={c.copyWeeklyTimetable} onChange={(copyWeeklyTimetable) => setC({ ...c, copyWeeklyTimetable })}>Copy my own weekly timetable into each new day</Check>
-          <div className="form-grid">
-            <Field label="Preparation strategy">
-              <select className="select" value={c.strategy} onChange={(e) => setC({ ...c, strategy: e.target.value as Cycle['strategy'] })}>
-                <option value="subject">Subject-wise</option><option value="topic">Topic-wise</option><option value="concepts-then-practice">Concepts, then practice</option>
-                <option value="concepts-with-practice">Concepts and practice together</option><option value="revision-mocks">Revision and mocks</option><option value="own">My own strategy</option>
-              </select>
-            </Field>
-            <Field label="Most extra catch-up time per day (minutes)" hint="Keeps catch-up plans realistic"><NumInput value={c.maxCatchUpMinPerDay} min={15} max={600} onChange={(n) => setC({ ...c, maxCatchUpMinPerDay: n ?? 60 })} /></Field>
-            <Field label="A topic counts as completed from" className="wide">
-              <select className="select" value={c.completedFrom} onChange={(e) => setC({ ...c, completedFrom: Number(e.target.value) })}>{STATUSES.slice(1).map((s, i) => <option key={s} value={i + 1}>{s}</option>)}</select>
-            </Field>
-          </div>
-          {c.strategy === 'own' && <Field label="My strategy notes"><textarea className="textarea" value={c.strategyNote} onChange={(e) => setC({ ...c, strategyNote: e.target.value })} /></Field>}
         </div>
       </Card>
 
@@ -130,46 +97,30 @@ function ExamSettings() {
         {dirty && <button className="btn" onClick={() => setC(v.cycle)}>Undo changes</button>}
         <button className="btn primary" disabled={!dirty || !!errs.length} onClick={save} data-testid="save-exam">Save changes</button>
       </div>
+      <RevisionIntervals />
+      <MilestonesCard />
     </div>
   );
 }
 
-function PlanSettings() {
+function RevisionIntervals() {
   const v = useCycle();
   const ui = useUI();
   const [iv, setIv] = useState(v.cycle.revisionIntervals.join(', '));
   const parsed = iv.split(/[,\s]+/).filter(Boolean).map(Number);
   const ivOk = parsed.length > 0 && parsed.every((n) => Number.isInteger(n) && n > 0) && parsed.every((n, i) => i === 0 || n > parsed[i - 1]);
   return (
-    <div className="stack loose">
-      <Card title="Revision intervals" sub="Days after a topic is completed. Revision 1 is due after the first number, and so on." className="violet">
-        <div className="row wrap top">
-          <Field label="Intervals (days)" error={ivOk ? undefined : 'Use whole numbers in increasing order, e.g. 1, 3, 7, 15, 30'} className="grow">
-            <input className="input" aria-label="Revision intervals" value={iv} onChange={(e) => setIv(e.target.value)} />
-          </Field>
-          <div className="btn-group" style={{ marginTop: 22 }}>
-            <button className="btn ghost sm" onClick={() => setIv(DEFAULT_REVISION_INTERVALS.join(', '))}>Use default</button>
-            <button className="btn violet sm" disabled={!ivOk} onClick={() => { A.updateCycle(v.cycle.id, { revisionIntervals: parsed }); ui.toast('Revision intervals saved'); }}>Save intervals</button>
-          </div>
+    <Card title="Revision intervals" sub="Days after a topic is completed. Revision 1 is due after the first number, and so on.">
+      <div className="toolbar" style={{ alignItems: 'flex-start' }}>
+        <Field label="Intervals (days)" error={ivOk ? undefined : 'Use whole numbers in increasing order, e.g. 1, 3, 7, 15, 30'} className="grow">
+          <input className="input" aria-label="Revision intervals" value={iv} onChange={(e) => setIv(e.target.value)} />
+        </Field>
+        <div className="btn-group field-btns">
+          <button className="btn ghost" onClick={() => setIv(DEFAULT_REVISION_INTERVALS.join(', '))}>Use default</button>
+          <button className="btn violet" disabled={!ivOk} onClick={() => { A.updateCycle(v.cycle.id, { revisionIntervals: parsed }); ui.toast('Revision intervals saved'); }}>Save intervals</button>
         </div>
-        <p className="small muted">Changing intervals affects revisions scheduled from now on. Revisions already planned keep their dates (you can move them in Revision).</p>
-      </Card>
-      <Card title="Subject priorities" sub="Used when the app suggests sessions or a catch-up plan.">
-        <div className="stack tight">
-          {v.idx.subjects.map((s) => (
-            <div key={s.id} className="row between wrap">
-              <span>{s.name}</span>
-              <Seg value={v.cycle.subjectPriority[s.id] ?? 2} label={`Priority of ${s.name}`} onChange={(p) => A.updateCycle(v.cycle.id, { subjectPriority: { ...v.cycle.subjectPriority, [s.id]: p } })} options={[{ value: 1, label: 'High' }, { value: 2, label: 'Normal' }, { value: 3, label: 'Low' }]} />
-            </div>
-          ))}
-        </div>
-      </Card>
-      <div className="grid g3">
-        <Card title="Targets" sub="Daily, weekly and monthly"><Link to="/targets" className="btn sm">Edit targets</Link></Card>
-        <Card title="Timetable" sub="Weekday and weekend schedules"><Link to="/timetable" className="btn sm">Edit timetable</Link></Card>
-        <Card title="Phases & milestones" sub="Move with your exam date"><Link to="/calendar" className="btn sm">Edit milestones</Link></Card>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -233,21 +184,16 @@ function LookSettings() {
   return (
     <div className="stack loose">
       <Card title="You">
-        <div className="row wrap">
+        <div className="toolbar" style={{ alignItems: 'flex-end' }}>
           <Field label="Your name (shown on the dashboard)" className="grow"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <button className="btn" style={{ marginTop: 22 }} onClick={() => { A.updateProfile({ name: name.trim() }); ui.toast('Saved'); }}>Save name</button>
+          <button className="btn" onClick={() => { A.updateProfile({ name: name.trim() }); ui.toast('Name saved'); }}>Save name</button>
         </div>
-        <div className="row" style={{ marginTop: 12 }}><Link to="/welcome" className="btn sm violet">Run the setup questions again</Link><span className="small muted">Creates a new exam cycle if you already have records.</span></div>
+        <div className="toolbar" style={{ marginTop: 14 }}><Link to="/welcome" className="btn sm">Run the setup questions again</Link><span className="small muted">Creates a new exam cycle if you already have records.</span></div>
       </Card>
       <Card title="Theme">
         <Seg<Theme> value={d.profile.theme} label="Theme" onChange={(theme) => A.updateProfile({ theme })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Same as device' }]} />
       </Card>
-      <Card title="Dashboard sections">
-        <div className="form-grid">
-          {DASH_SECTIONS.map((k) => <Check key={k} checked={d.profile.dashboard[k]} onChange={(on) => A.updateProfile({ dashboard: { ...d.profile.dashboard, [k]: on } })}>{k === 'quick' ? 'Quick actions' : k === 'weak' ? 'Weak topics' : k === 'hours' ? 'Study hours' : k[0].toUpperCase() + k.slice(1)}</Check>)}
-        </div>
-      </Card>
-      <Card title="Notifications" sub="Reminders for revisions due today (when you open the app) and Pomodoro phase changes.">
+      <Card title="Notifications" sub="A reminder about revisions due today when you open the app.">
         {notifSupported ? (
           <Check checked={d.profile.notifications} onChange={async (on) => {
             if (on && Notification.permission !== 'granted') {
@@ -342,10 +288,8 @@ function DataSettings() {
           <div className="muted">Your data stays in this browser on this device. To use it on another device, download a backup here and restore it there.</div>
         </div>
       </Card>
-      <Card title="Sync across devices (optional)" testId="cloud-card" actions={<Badge tone={st.cloud === 'synced' ? 'sun' : st.cloud === 'error' ? 'orange' : undefined}>{st.cloud === 'off' ? 'Not set up' : st.cloud === 'signed-out' ? 'Signed out' : st.cloud === 'syncing' ? 'Syncing…' : st.cloud === 'synced' ? 'Synced' : 'Sync problem'}</Badge>}>
-        {!cloudConfigured ? (
-          <p className="small muted">Sync isn’t set up for this copy of the app, so everything stays in this browser. Whoever hosts the app can switch it on with a free Supabase project. The steps are in the README under “Sync across devices”. Until then, use backup and restore to move your data.</p>
-        ) : st.email ? (
+      {cloudConfigured && <Card title="Sync across devices" testId="cloud-card" actions={<Badge tone={st.cloud === 'synced' ? 'sun' : st.cloud === 'error' ? 'orange' : undefined}>{st.cloud === 'off' ? 'Not set up' : st.cloud === 'signed-out' ? 'Signed out' : st.cloud === 'syncing' ? 'Syncing…' : st.cloud === 'synced' ? 'Synced' : 'Sync problem'}</Badge>}>
+        {st.email ? (
           <div className="stack">
             <p className="small">Signed in as <strong>{st.email}</strong>.{st.lastSync ? ` Last synced at ${new Date(st.lastSync).toLocaleTimeString()}.` : ''} Changes sync a moment after you make them; for each section the newer copy wins.</p>
             {st.cloudError && <Alert tone="warn">{st.cloudError} — your data is still saved on this device.</Alert>}
@@ -359,7 +303,7 @@ function DataSettings() {
             <div className="row end"><button className="btn primary" type="submit">Send sign-in link</button></div>
           </form>
         )}
-      </Card>
+      </Card>}
       <Card title="Backup and restore">
         <div className="row wrap">
           <button className="btn primary" onClick={backup} data-testid="backup"><Icon name="download" size={16} />Download full backup (JSON)</button>

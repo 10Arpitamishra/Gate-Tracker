@@ -47,9 +47,9 @@ function SamplePack() {
   const pack = sampleQuestions(v.cycle.paper, (id) => v.idx.byId.has(id));
   if (!pack.length) return null;
   return have.length ? (
-    <button className="btn sm ghost" onClick={async () => { if (await ui.confirm({ title: `Remove the ${have.length} sample questions?`, body: 'Your own questions and past results are not touched.', confirmLabel: 'Remove' })) { have.forEach((q) => A.deleteBankQuestion(q.id)); ui.toast('Sample questions removed'); } }}>Remove sample questions</button>
+    <button className="btn ghost" onClick={async () => { if (await ui.confirm({ title: `Remove the ${have.length} sample questions?`, body: 'Your own questions and past results are not touched.', confirmLabel: 'Remove' })) { have.forEach((q) => A.deleteBankQuestion(q.id)); ui.toast('Sample questions removed'); } }}>Remove sample questions</button>
   ) : (
-    <button className="btn sm violet" data-testid="add-samples" onClick={() => { A.addBankQuestions(pack); ui.toast(`Added ${plural(pack.length, 'sample question')}`); }}>Add {pack.length} sample questions</button>
+    <button className="btn violet" data-testid="add-samples" onClick={() => { A.addBankQuestions(pack); ui.toast(`Added ${plural(pack.length, 'sample question')}`); }}>Add {pack.length} sample questions</button>
   );
 }
 
@@ -85,7 +85,7 @@ function TakeTest({ goBank }: { goBank: () => void }) {
       <div className="stack loose">
         <Card title="Add questions to start testing">
           <p className="muted">The app doesn’t include ready-made questions — it will never invent “official” GATE questions. Add questions you trust (from GATE papers, books or your coaching) to your question bank, then build full mocks, subject, chapter, topic or custom tests from them with GATE marking and a timer.</p>
-          <div className="row wrap" style={{ marginTop: 12 }}><button className="btn primary" onClick={goBank}>Open question bank</button><SamplePack /><button className="btn" onClick={() => ui.open({ kind: 'external' })}>Record a mock taken elsewhere</button></div>
+          <div className="row wrap stack-mobile" style={{ marginTop: 12 }}><button className="btn primary" onClick={goBank}>Open question bank</button><SamplePack /><button className="btn" onClick={() => ui.open({ kind: 'external' })}>Record a mock taken elsewhere</button></div>
           <p className="small muted" style={{ marginTop: 10 }}>Want to try it first? The sample questions were written for this app to show how tests work. They are labelled “Sample”, are not GATE PYQs, and can be removed in one click.</p>
         </Card>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { Icon } from './icons';
 
 export function Card({ title, sub, actions, children, className = '', id, testId }: { title?: ReactNode; sub?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string; id?: string; testId?: string }) {
@@ -64,19 +64,29 @@ export function Alert({ tone = 'info', children }: { tone?: 'warn' | 'info' | 'g
   );
 }
 
+const modalStack: number[] = [];
+let modalSeq = 0;
+
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
+    const me = ++modalSeq;
+    modalStack.push(me);
+    // only the top-most dialog reacts to Escape
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && modalStack[modalStack.length - 1] === me) { e.stopPropagation(); closeRef.current(); } };
     window.addEventListener('keydown', h);
-    const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const first = ref.current?.querySelector<HTMLElement>('input, select, textarea');
-    first?.focus({ preventScroll: true });
-    return () => { window.removeEventListener('keydown', h); document.body.style.overflow = prev; };
+    const first = ref.current?.querySelector<HTMLElement>('input:not([type=checkbox]):not([type=date]), select, textarea');
+    if (window.matchMedia?.('(pointer: fine)').matches) first?.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener('keydown', h);
+      const i = modalStack.indexOf(me);
+      if (i >= 0) modalStack.splice(i, 1);
+      if (!modalStack.length) document.body.style.overflow = '';
+    };
   }, [open]);
   if (!open) return null;
   return (
@@ -98,13 +108,13 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
  * a <label> would otherwise give every button the label's text as its name.
  */
 export function Field({ label, hint, error, children, className, group }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string; group?: boolean }) {
-  const inner = <>
-    <span>{label}</span>
-    {children}
-    {error ? <div className="err">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
-  </>;
-  if (group) return <div role="group" aria-label={typeof label === 'string' ? label : undefined} className={`field ${className ?? ''}`}>{inner}</div>;
-  return <label className={`field ${className ?? ''}`}>{inner}</label>;
+  const helpId = useId();
+  const help = error ? <div className="err" id={helpId} role="alert">{error}</div> : hint ? <div className="hint" id={helpId}>{hint}</div> : null;
+  if (group) return <div role="group" aria-label={typeof label === 'string' ? label : undefined} className={`field ${className ?? ''}`}><span>{label}</span>{children}{help}</div>;
+  if (!help) return <label className={`field ${className ?? ''}`}><span>{label}</span>{children}</label>;
+  // Hints and errors sit outside the <label> so they describe the field instead of becoming part of its name.
+  const control = isValidElement(children) ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-describedby': helpId, ...(error ? { 'aria-invalid': true } : {}) }) : children;
+  return <div className={`field ${className ?? ''}`}><label className="field-in"><span>{label}</span>{control}</label>{help}</div>;
 }
 
 export function NumInput({ value, onChange, min = 0, max, step = 1, allowEmpty, ...rest }: { value: number | null; onChange: (n: number | null) => void; min?: number; max?: number; step?: number; allowEmpty?: boolean; 'aria-label'?: string; id?: string; name?: string; placeholder?: string }) {

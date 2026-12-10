@@ -1,37 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { setActiveCycle, timerElapsedMs } from '../store/actions';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { setActiveCycle } from '../store/actions';
 import { useCycle, useData, useSaveStatus } from '../store/store';
 import { ModalHost, TimerDock } from './forms';
 import { Icon } from './icons';
 import { Badge, Modal } from './ui';
-import { useNow, useUI } from './UIContext';
+import { useUI } from './UIContext';
 
-export const NAV: { group: string; items: { to: string; label: string; icon: string }[] }[] = [
-  { group: 'Today', items: [
-    { to: '/', label: 'Dashboard', icon: 'home' },
-    { to: '/timetable', label: 'Timetable', icon: 'planner' },
-    { to: '/targets', label: 'Targets', icon: 'target' },
-    { to: '/study-log', label: 'Focus & Study Log', icon: 'timer' },
-  ] },
-  { group: 'Prepare', items: [
-    { to: '/syllabus', label: 'Syllabus', icon: 'book' },
-    { to: '/practice', label: 'Practice', icon: 'questions' },
-    { to: '/pyqs', label: 'PYQs', icon: 'pyq' },
-    { to: '/mocks', label: 'Mock Tests', icon: 'mock' },
-    { to: '/revision', label: 'Revision', icon: 'revision' },
-    { to: '/mistakes', label: 'Mistakes', icon: 'alert' },
-    { to: '/formulas', label: 'Formula Book', icon: 'formula' },
-    { to: '/notes', label: 'Notes', icon: 'notes' },
-  ] },
-  { group: 'Plan & review', items: [
-    { to: '/calendar', label: 'Calendar', icon: 'calendar' },
-    { to: '/progress', label: 'Your Progress', icon: 'chart' },
-    { to: '/cycles', label: 'Exam Cycles', icon: 'cycle' },
-    { to: '/settings', label: 'Settings', icon: 'settings' },
-  ] },
+/** The seven main sections. Settings is reached from the gear icon. */
+export const NAV: { to: string; label: string; short: string; icon: string }[] = [
+  { to: '/', label: 'Dashboard', short: 'Home', icon: 'home' },
+  { to: '/plan', label: 'My Study Plan', short: 'Plan', icon: 'planner' },
+  { to: '/syllabus', label: 'Syllabus', short: 'Syllabus', icon: 'book' },
+  { to: '/practice', label: 'Practice & PYQs', short: 'Practice', icon: 'questions' },
+  { to: '/mocks', label: 'Mock Tests', short: 'Mocks', icon: 'mock' },
+  { to: '/revision', label: 'Revision', short: 'Revision', icon: 'revision' },
+  { to: '/progress', label: 'My Progress', short: 'Progress', icon: 'chart' },
 ];
-export const ALL_NAV = NAV.flatMap((g) => g.items);
 
 function SaveNote() {
   const s = useSaveStatus();
@@ -57,7 +42,7 @@ function useTheme() {
   }, [theme]);
 }
 
-/** Optional browser notifications: due revisions once a day, and Pomodoro phase changes. */
+/** Optional browser notification: revisions due today, once a day. */
 function useNotifications() {
   const d = useData();
   const v = useCycle();
@@ -70,17 +55,6 @@ function useNotifications() {
     const due = v.revisions.filter((r) => r.status === 'pending' && r.dueDate <= ui.today).length;
     if (due) new Notification('Topics to revise today', { body: `${due} revision${due > 1 ? 's are' : ' is'} due.`, icon: './icon.svg' });
   }, [on, ui.today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tm = d.timer;
-  const now = useNow(1000, !!tm?.pomodoro && on);
-  const phase = useRef<string | null>(null);
-  useEffect(() => {
-    if (!tm?.pomodoro || !on) { phase.current = null; return; }
-    const c = (tm.pomodoro.work + tm.pomodoro.brk) * 60000;
-    const el = timerElapsedMs(tm, now);
-    const p = `${Math.floor(el / c)}-${el % c < tm.pomodoro.work * 60000 ? 'w' : 'b'}`;
-    if (phase.current && phase.current !== p) new Notification(p.endsWith('b') ? 'Time for a break' : 'Back to focus', { icon: './icon.svg' });
-    phase.current = p;
-  }, [now, tm, on]);
 }
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -88,76 +62,71 @@ export function Layout({ children }: { children: ReactNode }) {
   const d = useData();
   const v = useCycle();
   const loc = useLocation();
-  const nav = useNavigate();
   const [more, setMore] = useState(false);
   useTheme();
   useNotifications();
-  useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  useEffect(() => { window.scrollTo(0, 0); setMore(false); }, [loc.pathname]);
   const due = v.revisions.filter((r) => r.status === 'pending' && r.dueDate <= ui.today).length;
-  const open = v.errors.filter((e) => e.status !== 'resolved').length;
-  const badge = (to: string) => (to === '/revision' && due ? due : to === '/mistakes' && open ? open : null);
-  const current = ALL_NAV.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)));
+  const badge = (to: string) => (to === '/revision' && due ? due : null);
+  const current = loc.pathname.startsWith('/settings') ? { label: 'Settings' } : NAV.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)));
   const inExam = loc.pathname.startsWith('/mocks/attempt/');
   const cycles = d.cycles.filter((c) => !c.archived || c.id === v.cycle.id);
-  const switcher = (
-    <select aria-label="Preparation cycle" value={v.cycle.id} onChange={(e) => { setActiveCycle(e.target.value); ui.toast(`Switched to ${d.cycles.find((c) => c.id === e.target.value)?.name}`); }}>
+  const switcher = cycles.length > 1 ? (
+    <select className="cycle-select" aria-label="Exam cycle" value={v.cycle.id} onChange={(e) => { setActiveCycle(e.target.value); ui.toast(`Switched to ${d.cycles.find((c) => c.id === e.target.value)?.name}`); }}>
       {cycles.map((c) => <option key={c.id} value={c.id}>{c.name}{c.archived ? ' (archived)' : ''}</option>)}
     </select>
-  );
+  ) : <span className="cycle-name">{v.cycle.name}</span>;
+  const primary = NAV.slice(0, 4);
 
   return (
     <div className="app">
       <aside className="sidebar" aria-label="Main navigation">
-        <NavLink to="/" className="brand"><div className="brand-mark">GATE</div><div><div className="brand-name">GATE Tracker</div><div className="brand-sub">Your preparation, your plan</div></div></NavLink>
+        <div className="side-top">
+          <NavLink to="/" className="brand"><div className="brand-mark">GATE</div><div className="brand-name">GATE Tracker</div></NavLink>
+          <NavLink to="/settings" className={({ isActive }) => `btn icon ghost side-gear ${isActive ? 'on' : ''}`} aria-label="Settings" title="Settings"><Icon name="settings" /></NavLink>
+        </div>
         <div className="cycle-switch">{switcher}</div>
-        <nav>
-          {NAV.map((g) => (
-            <div key={g.group}>
-              <div className="nav-group">{g.group}</div>
-              {g.items.map((n) => (
-                <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                  <Icon name={n.icon} />{n.label}
-                  {badge(n.to) && <span className="nav-badge"><Badge tone="orange">{badge(n.to)}</Badge></span>}
-                </NavLink>
-              ))}
-            </div>
+        <nav className="side-nav">
+          {NAV.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <Icon name={n.icon} /><span className="grow">{n.label}</span>
+              {badge(n.to) && <Badge tone="orange">{badge(n.to)}</Badge>}
+            </NavLink>
           ))}
         </nav>
-        <div className="sidebar-foot"><SaveNote /></div>
+        <div className="sidebar-foot">
+          <NavLink to="/settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon name="settings" /><span className="grow">Settings</span></NavLink>
+          <div className="save-line"><SaveNote /></div>
+        </div>
       </aside>
 
       <header className="topbar">
-        <div className="brand-mark">GATE</div>
+        <NavLink to="/" className="brand-mark" aria-label="Dashboard">GATE</NavLink>
         <span className="topbar-title truncate">{current?.label ?? 'GATE Tracker'}</span>
-        <span className="cycle-switch" style={{ margin: 0, maxWidth: 150 }}>{switcher}</span>
+        <NavLink to="/settings" className="btn icon ghost topbar-gear" aria-label="Settings"><Icon name="settings" /></NavLink>
       </header>
 
       <main className="main">{children}</main>
 
       {!inExam && (
         <nav className="bottom-nav" aria-label="Quick navigation">
-          <NavLink to="/" end className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}><Icon name="home" />Home</NavLink>
-          <NavLink to="/timetable" className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}><Icon name="planner" />Timetable</NavLink>
-          <button className={`bn-item ${d.timer ? 'running' : ''}`} onClick={() => ui.open({ kind: 'timer' })} aria-label="Focus timer"><span className="bn-fab"><Icon name="timer" /></span></button>
-          <NavLink to="/syllabus" className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}><Icon name="book" />Syllabus</NavLink>
-          <button className={`bn-item ${more ? 'active' : ''}`} onClick={() => setMore(true)} aria-label="All sections"><Icon name="more" />More</button>
+          {primary.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => `bn-item ${isActive ? 'active' : ''}`}><Icon name={n.icon} />{n.short}</NavLink>
+          ))}
+          <button className={`bn-item ${more || NAV.slice(4).some((n) => loc.pathname.startsWith(n.to)) ? 'active' : ''}`} onClick={() => setMore(true)} aria-label="More sections"><Icon name="more" />More</button>
         </nav>
       )}
 
-      <Modal open={more} onClose={() => setMore(false)} title="All sections">
-        {NAV.map((g) => (
-          <div key={g.group} className="stack tight">
-            <div className="eyebrow">{g.group}</div>
-            <div className="grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-              {g.items.map((n) => (
-                <button key={n.to} className="btn" style={{ justifyContent: 'flex-start' }} onClick={() => { setMore(false); nav(n.to); }}>
-                  <Icon name={n.icon} /> <span className="truncate">{n.label}</span>
-                  {badge(n.to) && <span style={{ marginLeft: 'auto' }}><Badge tone="orange">{badge(n.to)}</Badge></span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
+      <Modal open={more} onClose={() => setMore(false)} title="Go to">
+        <div className="more-grid">
+          {[...NAV, { to: '/settings', label: 'Settings', short: 'Settings', icon: 'settings' }].map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => `btn more-item ${isActive ? 'dark' : ''}`} onClick={() => setMore(false)}>
+              <Icon name={n.icon} /><span className="truncate">{n.label}</span>
+              {badge(n.to) && <Badge tone="orange">{badge(n.to)}</Badge>}
+            </NavLink>
+          ))}
+        </div>
+        {cycles.length > 1 && <div className="stack tight"><span className="eyebrow">Exam cycle</span><div className="cycle-switch light">{switcher}</div></div>}
         <div className="small muted"><SaveNote /></div>
       </Modal>
 

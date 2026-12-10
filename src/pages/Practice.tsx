@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
-import { HBars } from '../components/Charts';
+import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/icons';
 import { QTYPE_LABEL, blankQLog } from '../components/forms';
-import { Alert, Badge, Card, Empty, Field, PageHead, Stat, pctText, plural } from '../components/ui';
+import { TopicPicker, type TopicSel } from '../components/TopicPicker';
+import { Alert, Badge, Card, Empty, Field, PageHead, Stat, Tabs, pctText, plural } from '../components/ui';
+import { weakTopics } from '../lib/analytics';
 import { useUI } from '../components/UIContext';
 import { csvObjects, download } from '../lib/csv';
 import { fmtDate, isValidISO } from '../lib/dates';
 import { nodeName, type SylIndex } from '../lib/syllabus';
-import type { QType, QuestionLog } from '../lib/types';
+import { MISTAKE_TYPES, type ErrorEntry, type QType, type QuestionLog } from '../lib/types';
 import * as A from '../store/actions';
 import { useCycle } from '../store/store';
 import { exportsFor } from './exports';
@@ -75,63 +77,170 @@ export function LogTable({ logs, limit = 200 }: { logs: QuestionLog[]; limit?: n
   );
 }
 
+type Tab = 'records' | 'pyq' | 'mistakes';
+
 export default function Practice() {
   const v = useCycle();
   const ui = useUI();
-  const [subject, setSubject] = useState('');
-  const [type, setType] = useState('');
-  const [diff, setDiff] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [report, setReport] = useState<string[] | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const logs = useMemo(() => v.logs.filter((l) => (!subject || l.subjectId === subject) && (!type || l.type === type) && (!diff || l.difficulty === diff) && (!from || l.date >= from) && (!to || l.date <= to))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [v.logs, subject, type, diff, from, to]);
-  const t = totals(logs);
-  const today = totals(v.logs.filter((l) => l.date === ui.today));
-  const bySubject = v.idx.subjects.map((s) => ({ s, t: totals(logs.filter((l) => l.subjectId === s.id)) })).filter((x) => x.t.attempted);
-  const exp = exportsFor(v)[0];
+  const [params, setParams] = useSearchParams();
+  const tab = (['records', 'pyq', 'mistakes'].includes(params.get('tab') ?? '') ? params.get('tab') : 'records') as Tab;
+  const open = v.errors.filter((e) => e.status !== 'resolved').length;
   return (
     <div className="page">
-      <PageHead title="Practice" sub="Every question you solve, with accuracy and time."
+      <PageHead title="Practice & PYQs" sub="Every question you solve, previous-year questions by year, and the mistakes you want to remember."
         actions={<>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={async (e) => {
-            const f = e.target.files?.[0]; e.target.value = '';
-            if (!f) return;
-            const r = importQuestionsCsv(await f.text(), v);
-            if (r.added.length) A.addQuestionLogs(r.added);
-            setReport([`Imported ${plural(r.added.length, 'record')}.`, ...r.skipped]);
-          }} />
-          <button className="btn sm" onClick={() => fileRef.current?.click()}><Icon name="upload" size={15} />Import CSV</button>
-          <button className="btn sm" onClick={() => download(exp.file, exp.csv())}><Icon name="download" size={15} />Export CSV</button>
+          <button className="btn" onClick={() => ui.open({ kind: 'error' })}>Add a mistake</button>
           <button className="btn primary" onClick={() => ui.open({ kind: 'log' })}><Icon name="plus" size={16} />Log questions</button>
         </>} />
-      {report && <Alert tone={report.length > 1 ? 'warn' : 'good'}><div className="stack tight">{report.slice(0, 8).map((r) => <span key={r}>{r}</span>)}{report.length > 8 && <span>…and {report.length - 8} more</span>}<span className="tiny">CSV columns: date, subject, chapter, topic, source, pyq_year, type, difficulty, attempted, correct, incorrect, unattempted, time_min, notes</span><button className="btn xs" style={{ alignSelf: 'flex-start' }} onClick={() => setReport(null)}>OK</button></div></Alert>}
+      <Tabs value={tab} onChange={(t) => setParams(t === 'records' ? {} : { tab: t }, { replace: true })} tabs={[
+        { value: 'records', label: 'Practice records' }, { value: 'pyq', label: 'PYQs by year' },
+        { value: 'mistakes', label: <>Mistakes {open > 0 && <Badge tone="orange">{open}</Badge>}</> },
+      ]} />
+      {tab === 'records' && <Records />}
+      {tab === 'pyq' && <PyqYears />}
+      {tab === 'mistakes' && <MistakeHistory />}
+    </div>
+  );
+}
+
+function Records() {
+  const v = useCycle();
+  const [sel, setSel] = useState<TopicSel>({ subjectId: null, chapterId: null, topicId: null });
+  const [year, setYear] = useState('');
+  const [diff, setDiff] = useState('');
+  const [report, setReport] = useState<string[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const years = [...new Set(v.logs.map((l) => l.pyqYear).filter((y): y is number => !!y))].sort((a, b) => b - a);
+  const inTopic = (l: QuestionLog) => {
+    if (sel.topicId) return l.topicId === sel.topicId || v.idx.byId.get(l.topicId ?? '')?.parentId === sel.topicId;
+    if (sel.chapterId) return l.chapterId === sel.chapterId;
+    return !sel.subjectId || l.subjectId === sel.subjectId;
+  };
+  const logs = useMemo(() => v.logs.filter((l) => inTopic(l) && (!year || (year === 'pyq' ? l.type === 'pyq' || !!l.pyqYear : year === 'non' ? !l.pyqYear && l.type !== 'pyq' : l.pyqYear === Number(year))) && (!diff || l.difficulty === diff))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [v.logs, sel, year, diff]); // eslint-disable-line react-hooks/exhaustive-deps
+  const t = totals(logs);
+  const pyq = totals(logs.filter((l) => l.type === 'pyq' || l.pyqYear));
+  const filtered = logs.length !== v.logs.length;
+  const exp = exportsFor(v)[0];
+  return (
+    <div className="stack loose">
       <div className="grid g-stats">
-        <Stat label="Today" value={today.attempted} sub={today.attempted ? `${pctText(today.accuracy)} accuracy` : 'questions'} tone="hi" testId="q-today" />
-        <Stat label="Questions" value={t.attempted} sub={`${t.correct} right · ${t.incorrect} wrong`} testId="q-total" />
+        <Stat label="Questions" value={t.attempted} sub={`${t.correct} right · ${t.incorrect} wrong`} tone="hi" testId="q-total" />
         <Stat label="Accuracy" value={pctText(t.accuracy)} tone="info" testId="q-accuracy" />
-        <Stat label="Avg. time per question" value={t.avgMin === null ? '—' : `${t.avgMin.toFixed(1)}m`} />
-        <Stat label="Skipped" value={t.unattempted} />
+        <Stat label="PYQs" value={pyq.attempted} sub={pyq.attempted ? `${pctText(pyq.accuracy)} accuracy` : undefined} testId="pyq-total" />
+        <Stat label="Time per question" value={t.avgMin === null ? '—' : `${t.avgMin.toFixed(1)} min`} />
       </div>
       <Card>
         <div className="form-grid">
-          <Field label="Subject"><select className="select" value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">All</option>{v.idx.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-          <Field label="Type"><select className="select" value={type} onChange={(e) => setType(e.target.value)}><option value="">All</option>{Object.entries(QTYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          <TopicPicker idx={v.idx} value={sel} onChange={setSel} />
+          <Field label="PYQ year"><select className="select" value={year} onChange={(e) => setYear(e.target.value)}><option value="">All questions</option><option value="pyq">PYQs only</option><option value="non">Not PYQs</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></Field>
           <Field label="Difficulty"><select className="select" value={diff} onChange={(e) => setDiff(e.target.value)}><option value="">All</option><option value="easy">Easy</option><option value="moderate">Moderate</option><option value="difficult">Difficult</option></select></Field>
-          <Field label="From"><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="To"><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
+        {filtered && <div className="row between" style={{ marginTop: 12 }}><span className="small muted">{logs.length} of {v.logs.length} records</span><button className="btn xs ghost" onClick={() => { setSel({ subjectId: null, chapterId: null, topicId: null }); setYear(''); setDiff(''); }}>Clear filters</button></div>}
       </Card>
-      {bySubject.length > 0 && (
-        <Card title="Accuracy by subject" className="violet">
-          <HBars tone="violet" max={1} format={(x) => pctText(x)} rows={bySubject.map((x) => ({ label: `${x.s.name} (${x.t.attempted})`, value: x.t.accuracy ?? 0 }))} />
-        </Card>
-      )}
-      <Card title="Your practice records" sub={logs.length !== v.logs.length ? `${logs.length} of ${v.logs.length} records match` : undefined}>
+      {report && <Alert tone={report.length > 1 ? 'warn' : 'good'}><div className="stack tight">{report.slice(0, 8).map((r) => <span key={r}>{r}</span>)}{report.length > 8 && <span>…and {report.length - 8} more</span>}<span className="tiny">CSV columns: date, subject, chapter, topic, source, pyq_year, type, difficulty, attempted, correct, incorrect, unattempted, time_min, notes</span><button className="btn xs" style={{ alignSelf: 'flex-start' }} onClick={() => setReport(null)}>OK</button></div></Alert>}
+      <Card title="Records" actions={<>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={async (e) => {
+          const f = e.target.files?.[0]; e.target.value = '';
+          if (!f) return;
+          const r = importQuestionsCsv(await f.text(), v);
+          if (r.added.length) A.addQuestionLogs(r.added);
+          setReport([`Imported ${plural(r.added.length, 'record')}.`, ...r.skipped]);
+        }} />
+        <button className="btn sm ghost" onClick={() => fileRef.current?.click()}><Icon name="upload" size={15} />Import CSV</button>
+        <button className="btn sm ghost" onClick={() => download(exp.file, exp.csv())}><Icon name="download" size={15} />Export CSV</button>
+      </>}>
         <LogTable logs={logs} />
       </Card>
-      <p className="tiny muted">Logged questions count toward targets, topic accuracy and weak-topic suggestions. <Badge tone="outline">PYQ</Badge> records also appear on the PYQs page.</p>
+    </div>
+  );
+}
+
+function PyqYears() {
+  const v = useCycle();
+  const ui = useUI();
+  const logs = v.logs.filter((l) => l.type === 'pyq' || l.pyqYear);
+  const years = [...new Set(logs.map((l) => l.pyqYear).filter((y): y is number => !!y))].sort((a, b) => b - a);
+  const subjects = v.idx.subjects.filter((s) => logs.some((l) => l.subjectId === s.id));
+  const pending = weakTopics(v, ui.today).filter((w) => w.reasons.some((r) => r.kind === 'pyq'));
+  return (
+    <div className="stack loose">
+      <p className="muted">No question papers are bundled. Solve PYQs from official GATE papers or your books, then log them with their year (choose type “PYQ”).</p>
+      <Card title="PYQs solved by year">
+        {years.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Year</th>{subjects.map((s) => <th key={s.id} className="r">{s.name}</th>)}<th className="r">Total</th></tr></thead>
+              <tbody>
+                {years.map((y) => {
+                  const ly = logs.filter((l) => l.pyqYear === y);
+                  const ty = totals(ly);
+                  return (
+                    <tr key={y}>
+                      <td className="strong">{y}</td>
+                      {subjects.map((s) => { const x = totals(ly.filter((l) => l.subjectId === s.id)); return <td key={s.id} className="r num">{x.attempted ? <>{x.attempted}<div className="tiny muted">{pctText(x.accuracy)}</div></> : '—'}</td>; })}
+                      <td className="r num strong">{ty.attempted}<div className="tiny muted">{pctText(ty.accuracy)}</div></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty title="No PYQs logged yet">Log PYQs with their year to see your coverage here.</Empty>}
+      </Card>
+      <Card title="Topics with PYQs still to do" sub="The concept is done but no PYQs are logged yet.">
+        {pending.length ? (
+          <div className="list">
+            {pending.slice(0, 15).map((w) => (
+              <div key={w.topic.id} className="list-item small">
+                <span className="grow"><strong>{w.topic.name}</strong> <span className="muted">· {w.subject?.name}</span></span>
+                <button className="btn xs" onClick={() => ui.open({ kind: 'log', preset: { type: 'pyq', subjectId: w.subject?.id ?? '', topicId: w.topic.id, chapterId: w.topic.parentId } })}>Log PYQs</button>
+              </div>
+            ))}
+          </div>
+        ) : <p className="small muted">Nothing pending.</p>}
+      </Card>
+    </div>
+  );
+}
+
+const typeLabel = (t: string) => MISTAKE_TYPES.find((m) => m[0] === t)?.[1] ?? t;
+
+function MistakeHistory() {
+  const v = useCycle();
+  const ui = useUI();
+  const [sel, setSel] = useState<TopicSel>({ subjectId: null, chapterId: null, topicId: null });
+  const [status, setStatus] = useState('');
+  const list = v.errors.filter((e) => {
+    if (sel.topicId) { if (e.topicId !== sel.topicId && v.idx.byId.get(e.topicId ?? '')?.parentId !== sel.topicId) return false; }
+    else if (sel.chapterId) { if (e.topicId !== sel.chapterId && v.idx.byId.get(e.topicId ?? '')?.parentId !== sel.chapterId) return false; }
+    else if (sel.subjectId && e.subjectId !== sel.subjectId) return false;
+    return !status || e.status === status;
+  }).sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    <div className="stack loose">
+      <p className="muted">Note a mistake while logging practice or reviewing a mock test, or add one here.</p>
+      <Card>
+        <div className="form-grid">
+          <TopicPicker idx={v.idx} value={sel} onChange={setSel} />
+          <Field label="Status"><select className="select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="unresolved">Unresolved</option><option value="revising">Revising</option><option value="resolved">Resolved</option></select></Field>
+        </div>
+      </Card>
+      {list.length ? (
+        <div className="list card">
+          {list.map((e) => (
+            <div key={e.id} className="list-item mistake-row" data-testid="mistake-item">
+              <div className="grow stack tight" style={{ minWidth: 0 }}>
+                <div className="row wrap" style={{ gap: 6 }}><strong>{nodeName(v.idx, e.topicId ?? e.subjectId)}</strong><Badge>{typeLabel(e.mistakeType)}</Badge><span className="tiny muted">{fmtDate(e.date)}</span></div>
+                <span className="small">{e.whatWrong}</span>
+                {e.reference && <span className="tiny muted">{e.reference}</span>}
+              </div>
+              <select className="select status-select" aria-label="Mistake status" value={e.status} onChange={(x) => { A.saveError({ ...e, status: x.target.value as ErrorEntry['status'] }); ui.toast('Status updated'); }}><option value="unresolved">Unresolved</option><option value="revising">Revising</option><option value="resolved">Resolved</option></select>
+              <button className="btn sm" onClick={() => ui.open({ kind: 'error', entry: e })}>Open</button>
+            </div>
+          ))}
+        </div>
+      ) : <Empty title={v.errors.length ? 'No mistakes match' : 'No mistakes recorded yet'} />}
     </div>
   );
 }

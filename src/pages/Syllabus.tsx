@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../components/icons';
-import { Badge, Bar, Card, Empty, Field, PageHead, Stat, pctText } from '../components/ui';
+import { TopicResources } from '../components/TopicResources';
+import { Badge, Bar, Card, Empty, Field, Modal, PageHead, Stat, pctText } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { weakTopics } from '../lib/analytics';
 import { EC_SYLLABUS_SOURCE } from '../data/syllabus-ec';
@@ -9,7 +10,7 @@ import { hasBuiltInSyllabus } from '../lib/defaults';
 import { nodeSummary, topicCalc, type SylIndex } from '../lib/syllabus';
 import { STATUSES, type SyllabusNode } from '../lib/types';
 import * as A from '../store/actions';
-import { useCycle } from '../store/store';
+import { useCycle, useData } from '../store/store';
 
 type Special = '' | 'weak' | 'pyq' | 'revision';
 
@@ -49,6 +50,9 @@ export default function Syllabus() {
   const [special, setSpecial] = useState<Special>('');
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState(false);
+  const [resources, setResources] = useState<string | null>(null);
+  const d = useData();
+  const resCount = (sid: string) => d.notes.filter((n) => n.subjectId === sid).length + d.formulas.filter((f) => f.subjectId === sid).length;
   const overall = nodeSummary(idx, prog, null, cycle.completedFrom);
   const weak = useMemo(() => weakTopics(v, ui.today), [v, ui.today]);
 
@@ -96,7 +100,7 @@ export default function Syllabus() {
         actions={<>
           <button className={`btn sm ${editing ? 'dark' : ''}`} onClick={() => setEditing(!editing)}><Icon name="edit" size={15} />{editing ? 'Done editing' : 'Add or edit topics'}</button>
           <button className="btn sm" onClick={() => setOpen(new Set(idx.nodes.filter((n) => n.level !== 'subtopic').map((n) => n.id)))}>Expand all</button>
-          <button className="btn sm ghost" onClick={() => setOpen(new Set())}>Collapse</button>
+          <button className="btn sm" onClick={() => setOpen(new Set())}>Collapse all</button>
         </>} />
 
       <div className="grid g-stats">
@@ -141,18 +145,28 @@ export default function Syllabus() {
           const sm = nodeSummary(idx, prog, s.id, cycle.completedFrom);
           return (
             <div key={s.id} className="tree-subject" data-testid={`subject-${s.id}`}>
-              <button className="tree-head" onClick={() => toggle(s.id)} aria-expanded={isOpen(s.id)}>
-                <Icon name="chevron" className={`caret ${isOpen(s.id) ? 'open' : ''}`} />
-                <span className="grow"><strong>{s.name}</strong><span className="small muted"> · {sm.completed}/{sm.total} topics</span></span>
-                <span className="mini-bar" style={{ width: 140 }}><Bar value={sm.completion} label={`${s.name} completion`} /></span>
-                <span className="pct-pill" data-testid={`subject-pct-${s.id}`}>{pctText(sm.completion)}</span>
-              </button>
+              <div className="tree-head-row">
+                <button className="tree-head" onClick={() => toggle(s.id)} aria-expanded={isOpen(s.id)}>
+                  <Icon name="chevron" className={`caret ${isOpen(s.id) ? 'open' : ''}`} />
+                  <span className="grow"><strong>{s.name}</strong><span className="small muted subj-count"> · {sm.completed}/{sm.total} topics</span></span>
+                  <span className="mini-bar wide-bar"><Bar value={sm.completion} label={`${s.name} completion`} /></span>
+                  <span className="pct-pill" data-testid={`subject-pct-${s.id}`}>{pctText(sm.completion)}</span>
+                </button>
+                <button className="btn sm ghost notes-btn" onClick={() => setResources(s.id)} aria-label={`Notes and formulas for ${s.name}`}>
+                  <Icon name="notes" size={16} /><span className="notes-label">Notes & formulas</span>{resCount(s.id) > 0 && <Badge>{resCount(s.id)}</Badge>}
+                </button>
+              </div>
               {editing && <div style={{ padding: '0 16px 10px 46px' }}><NodeTools node={s} /></div>}
               {isOpen(s.id) && kids(s.id).map((c) => <Chapter key={c.id} c={c} idx={idx} isOpen={isOpen} toggle={toggle} kids={kids} editing={editing} />)}
             </div>
           );
         })}
       </div>
+      {resources && (
+        <Modal open wide onClose={() => setResources(null)} title={`${idx.byId.get(resources)?.name ?? ''} — notes & formulas`}>
+          <TopicResources subjectId={resources} />
+        </Modal>
+      )}
       <p className="tiny muted">“Official” marks items found in the official GATE syllabus document. “Extra” items are study subdivisions, not official headings. {cycle.paper === 'EC' ? EC_SYLLABUS_SOURCE : hasBuiltInSyllabus(cycle.paper) ? OTHER_SYLLABUS_SOURCE : 'No built-in syllabus for this paper — add or import yours.'}</p>
     </div>
   );
@@ -198,7 +212,7 @@ function Topic({ t, kids, editing }: { t: SyllabusNode; kids: (id: string) => Sy
           {all.length > 0 && <button className="btn xs ghost" onClick={() => setShowSubs(!showSubs)} aria-expanded={showSubs || subs.length !== all.length}>{all.length} subtopic{all.length > 1 ? 's' : ''} · {Math.round(calc.value * 100)}%</button>}
         </span>
         <StatusSelect id={t.id} value={p?.status ?? 0} label={t.name} />
-        <button className="btn xs" onClick={() => ui.open({ kind: 'topic', topicId: t.id })}>Details</button>
+        <button className="btn sm" aria-label={`Open ${t.name}`} onClick={() => ui.open({ kind: 'topic', topicId: t.id })}>Open</button>
         {editing && <NodeTools node={t} />}
       </div>
       {all.length > 0 && <div style={{ marginTop: 6 }}><Bar value={calc.value} thin label={`${t.name} progress`} /></div>}
@@ -206,7 +220,7 @@ function Topic({ t, kids, editing }: { t: SyllabusNode; kids: (id: string) => Sy
         <div key={s.id} className="tree-sub row wrap" data-testid={`sub-${s.id}`}>
           <span className="grow small" style={{ minWidth: 160 }}>{s.name} <OfficialBadge n={s} /></span>
           <StatusSelect id={s.id} value={v.prog[s.id]?.status ?? 0} label={s.name} />
-          <button className="btn xs ghost" onClick={() => ui.open({ kind: 'topic', topicId: s.id })}>Details</button>
+          <button className="btn sm ghost" aria-label={`Open ${s.name}`} onClick={() => ui.open({ kind: 'topic', topicId: s.id })}>Open</button>
           {editing && <NodeTools node={s} />}
         </div>
       ))}

@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Icon } from '../components/icons';
-import { Alert, Badge, Bar, Card, Check, Field, Modal, NumInput, PageHead, pctText } from '../components/ui';
+import { Alert, Badge, Bar, Card, Check, Field, Modal, NumInput, pctText } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { diffDays, fmtDate, isValidISO } from '../lib/dates';
 import { PAPERS } from '../lib/defaults';
@@ -10,15 +9,15 @@ import { cycleView, examDate } from '../lib/view';
 import * as A from '../store/actions';
 import { useCycle, useData } from '../store/store';
 
-export default function Cycles() {
+export function CyclesPanel() {
   const d = useData();
   const active = useCycle();
   const ui = useUI();
   const [form, setForm] = useState(false);
   return (
-    <div className="page">
-      <PageHead title="Exam Cycles" sub="Prepare for more than one exam year. Each cycle keeps its own dates, syllabus progress, timetable, targets, mocks, revisions and analytics. Notes, formulas and the question bank are shared."
-        actions={<button className="btn primary" onClick={() => setForm(true)}><Icon name="plus" size={16} />New cycle</button>} />
+    <div className="stack loose">
+      <div className="toolbar"><p className="muted grow">Prepare for more than one exam year. Each cycle keeps its own dates, syllabus progress, study plan, targets, mocks, revisions and progress. Notes, formulas and the question bank are shared.</p>
+        <button className="btn primary" onClick={() => setForm(true)}><Icon name="plus" size={16} />New cycle</button></div>
       <div className="grid g2">
         {d.cycles.map((c) => {
           const v = cycleView(d, c.id)!;
@@ -36,7 +35,6 @@ export default function Cycles() {
                 <div className="small muted">{v.logs.reduce((a, l) => a + l.attempted, 0)} questions · {v.attempts.filter((a) => a.result).length + v.external.length} mocks · {v.revisions.filter((r) => r.status === 'done').length} revisions · {Math.round(v.studyLogs.reduce((a, l) => a + l.minutes, 0) / 60)}h studied</div>
                 <div className="row wrap">
                   {!isActive && <button className="btn sm primary" onClick={() => { A.setActiveCycle(c.id); ui.toast(`Switched to ${c.name}`); }}>Switch to this cycle</button>}
-                  {isActive && <Link to="/settings" className="btn sm">Edit settings</Link>}
                   <button className="btn sm ghost" disabled={isActive && d.cycles.filter((x) => !x.archived).length < 2 && !c.archived} onClick={async () => {
                     if (!c.archived && !(await ui.confirm({ title: `Archive ${c.name}?`, body: 'It’s kept with all its records. You can switch to it or unarchive it any time.', confirmLabel: 'Archive' }))) return;
                     A.archiveCycle(c.id, !c.archived); ui.toast(c.archived ? 'Unarchived' : 'Archived');

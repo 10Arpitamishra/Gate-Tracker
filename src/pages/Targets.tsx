@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '../components/icons';
-import { Alert, Badge, Bar, Card, Empty, Field, Modal, NumInput, PageHead, Tabs, plural } from '../components/ui';
+import { Alert, Badge, Bar, Card, Empty, Field, Modal, NumInput, Seg, plural } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { addDays, fmtDate, fmtDay, fmtMonth, nextPeriod, periodEnd, periodStart } from '../lib/dates';
 import { newId } from '../lib/defaults';
@@ -13,7 +13,7 @@ const PERIOD_LABEL: Record<Period, string> = { day: 'Daily', week: 'Weekly', mon
 const periodTitle = (p: Period, d: string) => (p === 'day' ? fmtDay(d) : p === 'week' ? `Week of ${fmtDate(d)}` : fmtMonth(d));
 const prevPeriod = (p: Period, d: string) => periodStart(p, addDays(periodStart(p, d), -1));
 
-export default function Targets() {
+export function TargetsPanel() {
   const v = useCycle();
   const ui = useUI();
   const [period, setPeriod] = useState<Period>('day');
@@ -30,13 +30,13 @@ export default function Targets() {
   }).filter((d) => d >= periodStart(period, v.cycle.startDate));
 
   return (
-    <div className="page">
-      <PageHead title="Targets" sub="Set your own targets. Progress comes from what you log — nothing is ever marked complete for you."
-        actions={<>
-          <button className="btn sm" onClick={() => setForm({ kind: 'one-off' })}>One-time target</button>
-          <button className="btn primary" onClick={() => setForm({ kind: 'recurring' })}><Icon name="plus" size={16} />Repeating target</button>
-        </>} />
-      <Tabs value={period} onChange={(p) => { setPeriod(p); setAt(ui.today); }} tabs={[{ value: 'day', label: 'Daily' }, { value: 'week', label: 'Weekly' }, { value: 'month', label: 'Monthly' }]} />
+    <div className="stack loose">
+      <div className="toolbar">
+        <Seg value={period} label="Target period" onChange={(p) => { setPeriod(p); setAt(ui.today); }} options={[{ value: 'day', label: 'Daily' }, { value: 'week', label: 'Weekly' }, { value: 'month', label: 'Monthly' }]} />
+        <span className="grow" />
+        <button className="btn sm" onClick={() => setForm({ kind: 'one-off' })}>One-time target</button>
+        <button className="btn sm primary" onClick={() => setForm({ kind: 'recurring' })}><Icon name="plus" size={15} />Repeating target</button>
+      </div>
       <div className="row">
         <button className="btn sm icon" aria-label="Previous" onClick={() => setAt(prevPeriod(period, ps))}><Icon name="left" size={16} /></button>
         <strong>{periodTitle(period, ps)}</strong>

@@ -4,7 +4,7 @@ import { Alert, Field, NumInput } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { isValidISO } from '../lib/dates';
 import { PAPERS, hasBuiltInSyllabus } from '../lib/defaults';
-import type { DailyTargetDefaults, Level, PlanningPreference, Strategy } from '../lib/types';
+import type { DailyTargetDefaults, Level } from '../lib/types';
 import { applyOnboarding, updateProfile } from '../store/actions';
 
 const LEVELS: { value: Level; label: string; sub: string }[] = [
@@ -13,20 +13,6 @@ const LEVELS: { value: Level; label: string; sub: string }[] = [
   { value: 'advanced', label: 'Advanced', sub: 'Mostly revising and taking tests' },
   { value: 'repeater', label: 'Repeater', sub: 'Taken GATE before' },
 ];
-const PREFS: { value: PlanningPreference; label: string; sub: string }[] = [
-  { value: 'custom', label: 'I want to create my own timetable', sub: 'Nothing is planned for you' },
-  { value: 'suggest', label: 'Suggest a timetable for me', sub: 'Empty days get a suggested plan' },
-  { value: 'suggest-edit', label: 'Suggest a timetable that I can edit', sub: 'Get a suggestion, change it before using it' },
-];
-const STRATEGIES: { value: Strategy; label: string }[] = [
-  { value: 'subject', label: 'Subject-wise preparation' },
-  { value: 'topic', label: 'Topic-wise preparation' },
-  { value: 'concepts-then-practice', label: 'Concepts followed by practice' },
-  { value: 'concepts-with-practice', label: 'Concepts and practice together' },
-  { value: 'revision-mocks', label: 'Revision and mock-focused preparation' },
-  { value: 'own', label: 'My own strategy' },
-];
-
 function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; sub?: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="stack" role="radiogroup">
@@ -50,18 +36,15 @@ export default function Onboarding() {
   const [date, setDate] = useState('');
   const [level, setLevel] = useState<Level>('beginner');
   const [hours, setHours] = useState<number | null>(4);
-  const [pref, setPref] = useState<PlanningPreference>('custom');
-  const [strategy, setStrategy] = useState<Strategy>('topic');
-  const [note, setNote] = useState('');
   const [t, setT] = useState<DailyTargetDefaults>({ hours: 0, topics: 0, questions: 0, pyqs: 0, revisions: 0, tests: 0 });
-  const steps = ['Examination', 'Preparation level', 'Available time', 'Planning', 'Strategy', 'Daily targets'];
+  const steps = ['Examination', 'Preparation level', 'Available time', 'Daily targets'];
   const yearOk = !!year && year >= 2000 && year <= 2100;
   const dateOk = !date || isValidISO(date);
   const canNext = step === 0 ? yearOk && dateOk : step === 2 ? !!hours && hours > 0 && hours <= 24 : true;
 
   const finish = () => {
     if (!yearOk || !hours) return;
-    applyOnboarding({ year, paper, targetDate: date || null, hoursPerDay: hours, level, planningPreference: pref, strategy, strategyNote: note, dailyTargets: { ...t, hours: t.hours || 0 }, name: name.trim() });
+    applyOnboarding({ year, paper, targetDate: date || null, hoursPerDay: hours, level, dailyTargets: { ...t, hours: t.hours || 0 }, name: name.trim() });
     ui.toast('All set. Everything can be changed in Settings.');
     nav('/');
   };
@@ -94,12 +77,7 @@ export default function Onboarding() {
           <Field label="How many hours can you study each day?" hint="Any number, e.g. 2, 4.5 or 10"><NumInput aria-label="Hours per day" value={hours} step={0.5} min={0.5} max={24} onChange={setHours} /></Field>
           <div className="chip-row">{[2, 3, 4, 6, 8, 10].map((h) => <button key={h} type="button" className={`chip-btn ${hours === h ? 'on' : ''}`} onClick={() => setHours(h)}>{h}h</button>)}</div>
         </>}
-        {step === 3 && <Choice value={pref} options={PREFS} onChange={setPref} />}
-        {step === 4 && <>
-          <Choice value={strategy} options={STRATEGIES} onChange={setStrategy} />
-          {strategy === 'own' && <Field label="Describe your strategy (optional)"><textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} /></Field>}
-        </>}
-        {step === 5 && <>
+        {step === 3 && <>
           <p className="small muted">Set only what you want. Leave a box at 0 to skip it. You can add weekly and monthly targets later.</p>
           <div className="form-grid">
             <Field label="Study hours"><NumInput value={t.hours} step={0.5} onChange={(n) => setT({ ...t, hours: n ?? 0 })} /></Field>

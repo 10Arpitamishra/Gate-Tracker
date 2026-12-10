@@ -21,7 +21,7 @@ export default function Progress() {
   const [tab, setTab] = useState<Tab>('overview');
   return (
     <div className="page">
-      <PageHead title="Your Progress" sub={`${v.cycle.name} · every number comes from what you have recorded`}
+      <PageHead title="My Progress" sub={`${v.cycle.name} · every number comes from what you have recorded`}
         actions={<>{exportsFor(v).slice(0, 2).map((x) => <button key={x.label} className="btn sm" onClick={() => download(x.file, x.csv())}><Icon name="download" size={15} />{x.label}</button>)}</>} />
       <Tabs value={tab} onChange={setTab} tabs={[
         { value: 'overview', label: 'Overview' }, { value: 'subjects', label: 'Subjects' }, { value: 'topics', label: 'Topics' },

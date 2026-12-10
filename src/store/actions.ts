@@ -7,7 +7,7 @@ import {
   dailyTargetsToRecurring, defaultMockPattern, makeCycle, newId, suggestedMilestones, templateSyllabus, type CycleInput,
 } from '../lib/defaults';
 import { parseOutline } from '../lib/outline';
-import { nowRoundedMin, sessionMinutes, sessionsFromTemplate, suggestSessions, type CatchUpProposal } from '../lib/planner';
+import { sessionMinutes, sessionsFromTemplate } from '../lib/planner';
 import { dueDateFor } from '../lib/revision';
 import { scoreAttempt } from '../lib/scoring';
 import { blankProgress, buildIndex, descendants, topicCalc, topicOf } from '../lib/syllabus';
@@ -302,51 +302,10 @@ export function duplicateSession(id: string, date?: ISODate) {
   saveSession({ ...s, id: newId('se'), date: date ?? s.date, status: 'planned', actualMin: null, movedTo: null, movedFrom: null, source: 'manual', createdAt: now() });
 }
 /**
- * "Move to another day". A future session that hasn't happened yet just changes date.
- * A past (missed/partial) session keeps its record, marked as moved, and a new session is created.
+ * Mark a session complete or partly complete. The actual time goes into the study log once,
+ * with the questions solved and a short note.
  */
-export function moveSession(id: string, date: ISODate, start?: string, end?: string, today = todayStr()) {
-  const d = getData();
-  const s = d.sessions.find((x) => x.id === id);
-  if (!s) return;
-  if (s.status === 'planned' && s.date >= today) {
-    saveSession({ ...s, date, start: start ?? s.start, end: end ?? s.end });
-    return;
-  }
-  const remaining = s.status === 'partial' ? Math.max(15, sessionMinutes(s) - (s.actualMin ?? 0)) : sessionMinutes(s);
-  const st = start ?? s.start;
-  const en = end ?? addMinutes(st, remaining);
-  const copy: Session = { ...s, id: newId('se'), date, start: st, end: en, status: 'planned', actualMin: null, source: 'catch-up', movedFrom: s.id, movedTo: null, createdAt: now() };
-  setCollections({
-    sessions: [...d.sessions.map((x) => (x.id === id ? { ...x, status: x.status === 'partial' ? x.status : ('moved' as const), movedTo: copy.id } : x)), copy],
-  });
-}
-function addMinutes(t: string, m: number): string {
-  const x = (+t.slice(0, 2) * 60 + +t.slice(3) + m) % 1440;
-  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
-}
-export function applyCatchUp(props: CatchUpProposal[]) {
-  const d = getData();
-  const byOrig = new Map<string, string[]>();
-  const created: Session[] = [];
-  for (const p of props) {
-    const s = d.sessions.find((x) => x.id === p.sessionId);
-    if (!s) continue;
-    const c: Session = { ...s, id: newId('se'), date: p.date, start: p.start, end: p.end, status: 'planned', actualMin: null, source: 'catch-up', movedFrom: s.id, movedTo: null, notes: s.notes, createdAt: now() };
-    created.push(c);
-    byOrig.set(s.id, [...(byOrig.get(s.id) ?? []), c.id]);
-  }
-  setCollections({
-    sessions: [
-      ...d.sessions.map((s) => (byOrig.has(s.id) ? { ...s, status: s.status === 'partial' ? s.status : ('moved' as const), movedTo: byOrig.get(s.id)![0] } : s)),
-      ...created,
-    ],
-  });
-  return created.length;
-}
-
-/** Mark a session complete or partly complete; the actual time goes into the study log (once). */
-export function completeSession(id: string, status: 'done' | 'partial' | 'planned', actualMin: number | null) {
+export function completeSession(id: string, status: 'done' | 'partial' | 'planned', actualMin: number | null, extra: { questions?: number; note?: string } = {}) {
   const d = getData();
   const s = d.sessions.find((x) => x.id === id);
   if (!s) return;
@@ -359,9 +318,11 @@ export function completeSession(id: string, status: 'done' | 'partial' | 'planne
   } else if (!timed) {
     const log: StudyLog = {
       ...(linked ?? blankLog(s.date)), sessionId: id, source: 'session', minutes: actualMin, subjectId: s.subjectId, topicId: s.topicId,
-      studied: linked?.studied || s.title,
+      studied: extra.note ?? linked?.studied ?? s.title, questions: extra.questions ?? linked?.questions ?? 0,
     };
     studyLogs = upsert(studyLogs, log);
+  } else if (extra.note !== undefined || extra.questions !== undefined) {
+    studyLogs = studyLogs.map((l) => (l.sessionId === id && l.source === 'timer' ? { ...l, studied: extra.note ?? l.studied, questions: extra.questions ?? l.questions } : l));
   }
   setCollections({ sessions, studyLogs });
 }
@@ -377,14 +338,10 @@ export function fillFromTemplate(dates: ISODate[]): number {
   if (add.length) setCollections({ sessions: [...d.sessions, ...add] });
   return add.length;
 }
-export function addSessions(list: Session[]) {
-  if (list.length) update((d) => ({ sessions: [...d.sessions, ...list] }));
-}
 
 /**
- * Runs when the app opens and when the date changes: copies the student's own weekly timetable into
- * today (if they turned that on), and in Automatic mode fills an empty day with suggestions.
- * It never touches a day that already has sessions.
+ * Runs when the app opens and when the date changes: if the student turned it on, copies their own
+ * weekly timetable into today. It never creates, changes or moves sessions in any other way.
  */
 export function runDaily(today = todayStr()) {
   const d = getData();
@@ -395,10 +352,6 @@ export function runDaily(today = todayStr()) {
   let sessions = d.sessions;
   if (v.cycle.copyWeeklyTimetable && v.template.length && !sessions.some((s) => s.cycleId === cid && s.date === today && s.source === 'weekly')) {
     sessions = [...sessions, ...sessionsFromTemplate(d.template, cid, today)];
-  }
-  if (v.cycle.planningMode === 'automatic' && v.cycle.autoTimetable) {
-    const sugg = suggestSessions({ cycle: v.cycle, idx: v.idx, progress: v.prog, template: v.template, sessions: sessions.filter((s) => s.cycleId === cid), revisions: v.revisions, from: today, days: 1, nowMin: today === todayStr() ? nowRoundedMin() : 0 });
-    sessions = [...sessions, ...sugg];
   }
   setCollections({ sessions, meta: { ...d.meta, materialized: { ...d.meta.materialized, [cid]: today } } });
 }

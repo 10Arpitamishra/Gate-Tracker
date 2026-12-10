@@ -5,3 +5,4 @@ dist
 *.log
 e2e/screenshots
 .DS_Store
+tsconfig.tsbuildinfo

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/icons';
 import { TopicPicker, selFrom } from '../components/TopicPicker';
 import { Alert, Badge, Card, Check, Empty, Field, Modal, NumInput, PageHead, Stars, Stat, Tabs } from '../components/ui';
@@ -17,7 +17,9 @@ export default function Revision() {
   const [tab, setTab] = useState<RevBucket>('today');
   const [done, setDone] = useState<Rev | null>(null);
   const [move, setMove] = useState<Rev | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [adding, setAddingRaw] = useState(params.get('add') === '1');
+  const setAdding = (b: boolean) => { setAddingRaw(b); if (!b && params.get('add')) setParams({}, { replace: true }); };
   const groups: Record<RevBucket, Rev[]> = { today: [], overdue: [], upcoming: [], done: [] };
   for (const r of v.revisions) if (r.status !== 'skipped') groups[revBucket(r, ui.today)].push(r);
   groups.today.sort((a, b) => a.number - b.number);

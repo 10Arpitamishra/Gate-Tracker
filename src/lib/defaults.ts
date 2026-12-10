@@ -102,8 +102,8 @@ export function modeForPreference(p: Cycle['planningPreference']): Cycle['planni
 }
 
 export function makeCycle(input: CycleInput, subjects: SyllabusNode[]): Cycle {
-  const pref = input.planningPreference ?? 'custom';
-  const mode = modeForPreference(pref);
+  const pref = 'custom' as const;
+  const mode = 'manual' as const;
   return {
     id: newId('cy'),
     name: input.name?.trim() || `GATE ${input.year} ${input.paper}`,
@@ -119,7 +119,7 @@ export function makeCycle(input: CycleInput, subjects: SyllabusNode[]): Cycle {
     level: input.level ?? 'beginner',
     planningPreference: pref,
     planningMode: mode,
-    autoTimetable: mode === 'automatic',
+    autoTimetable: false,
     copyWeeklyTimetable: true,
     strategy: input.strategy ?? 'own',
     strategyNote: '',

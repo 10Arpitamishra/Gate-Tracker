@@ -64,6 +64,10 @@ export function hydrate(raw: Record<string, unknown>): AppData {
     c.maxCatchUpMinPerDay ??= 60;
     c.copyWeeklyTimetable ??= true;
     c.completedFrom ??= 2;
+    // planning is always the student's own: suggestion modes were removed (sessions they created are kept)
+    c.planningMode = 'manual';
+    c.planningPreference = 'custom';
+    c.autoTimetable = false;
   }
   return out;
 }

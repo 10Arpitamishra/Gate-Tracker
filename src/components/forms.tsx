@@ -1,6 +1,6 @@
 /** Quick forms used from every page (dashboard quick actions, tables, calendar…). */
 import { useEffect, useMemo, useState } from 'react';
-import { blockMinutes, fmtClock, fmtMinutes, isValidISO, isValidTime } from '../lib/dates';
+import { blockMinutes, fmtClock, fmtMinutes, fmtTime, isValidISO, isValidTime } from '../lib/dates';
 import { newId } from '../lib/defaults';
 import { overlaps } from '../lib/planner';
 import { ancestors, blankProgress, nodeName, topicCalc } from '../lib/syllabus';
@@ -14,7 +14,8 @@ import { useCycle, useData } from '../store/store';
 import { Icon } from './icons';
 import { MathBlock, MathText } from './MathText';
 import { selFrom, TopicPicker, type TopicSel } from './TopicPicker';
-import { Alert, Badge, Check, Field, Modal, NumInput, Seg, Stars, pctText } from './ui';
+import { TopicResources } from './TopicResources';
+import { Alert, Badge, Check, Field, Modal, NumInput, Stars, Tabs, pctText } from './ui';
 import { useNow, useUI, type GlobalModal } from './UIContext';
 
 export const KIND_LABEL: Record<BlockKind, string> = { study: 'Study', break: 'Break', work: 'Work', college: 'College', coaching: 'Coaching class', personal: 'Personal' };
@@ -26,7 +27,6 @@ function useSel(id?: string | null, subjectId?: string | null): [TopicSel, (s: T
   const [sel, setSel] = useState<TopicSel>(() => (id ? selFrom(v.idx, id) : { subjectId: subjectId ?? null, chapterId: null, topicId: null }));
   return [sel, setSel];
 }
-const nodeOf = (s: TopicSel) => s.topicId ?? s.chapterId ?? s.subjectId;
 
 // ───────── Session ─────────
 function SessionForm({ session, date, onClose }: { session?: Session; date?: string; onClose: () => void }) {
@@ -34,56 +34,42 @@ function SessionForm({ session, date, onClose }: { session?: Session; date?: str
   const ui = useUI();
   const [s, setS] = useState<Session>(() => session ?? A.blankSession(date ?? ui.today));
   const [sel, setSel] = useSel(s.topicId ?? s.chapterId ?? s.subjectId);
-  const [actual, setActual] = useState<number | null>(s.actualMin ?? (session ? blockMinutes(s.start, s.end) : null));
   const valid = isValidISO(s.date) && isValidTime(s.start) && isValidTime(s.end) && s.start !== s.end;
   const clash = v.sessions.filter((x) => x.id !== s.id && x.date === s.date && x.status !== 'moved' && overlaps(x, s));
-  const save = (status?: Session['status']) => {
+  const save = () => {
     if (!valid) return;
-    const next: Session = { ...s, subjectId: sel.subjectId, chapterId: sel.chapterId, topicId: sel.topicId, title: s.title.trim() || (sel.topicId || sel.chapterId || sel.subjectId ? nodeName(v.idx, nodeOf(sel)) : KIND_LABEL[s.kind]) };
-    A.saveSession(next);
-    if (status === 'done' || status === 'partial') A.completeSession(next.id, status, actual);
-    else if (status === 'planned' && session && session.status !== 'planned') A.completeSession(next.id, 'planned', null);
-    ui.toast('Session saved');
+    const named = sel.topicId || sel.chapterId || sel.subjectId;
+    A.saveSession({ ...s, subjectId: sel.subjectId, chapterId: sel.chapterId, topicId: sel.topicId, title: s.title.trim() || (named ? nodeName(v.idx, named) : KIND_LABEL[s.kind]) });
+    ui.toast(session ? 'Session updated' : 'Session added');
     onClose();
   };
   return (
-    <Modal open onClose={onClose} title={session ? 'Edit session' : 'Add study session'} wide
+    <Modal open onClose={onClose} title={session ? 'Edit study session' : 'Add study session'} wide
       footer={<>
-        {session && <button className="btn danger" onClick={async () => { if (await ui.confirm({ title: 'Delete this session?', body: s.status === 'done' ? 'It is marked complete. Its study time stays in your study log.' : undefined, danger: true, confirmLabel: 'Delete' })) { A.deleteSession(s.id); ui.toast('Session deleted'); onClose(); } }}>Delete</button>}
-        {session && <button className="btn" onClick={() => { A.duplicateSession(s.id); ui.toast('Session duplicated'); onClose(); }}><Icon name="copy" size={16} />Duplicate</button>}
+        {session && <button className="btn danger" onClick={async () => { if (await ui.confirm({ title: 'Delete this session?', body: s.status === 'done' ? 'Its study time stays in your records.' : undefined, danger: true, confirmLabel: 'Delete' })) { A.deleteSession(s.id); ui.toast('Session deleted'); onClose(); } }}>Delete</button>}
         <span className="grow" />
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!valid} onClick={() => save(session ? s.status : undefined)}>Save session</button>
+        <button className="btn primary" disabled={!valid} onClick={save} data-testid="session-save">{session ? 'Save changes' : 'Add session'}</button>
       </>}>
       <div className="form-grid">
+        <Field label="Date"><input className="input" type="date" value={s.date} onChange={(e) => setS({ ...s, date: e.target.value })} /></Field>
+        <Field label="Start time"><input className="input" type="time" aria-label="Start time" value={s.start} onChange={(e) => setS({ ...s, start: e.target.value })} /></Field>
+        <Field label="End time" hint={valid ? `${fmtMinutes(blockMinutes(s.start, s.end))}` : undefined} error={s.start === s.end ? 'End must differ from start' : undefined}>
+          <input className="input" type="time" aria-label="End time" value={s.end} onChange={(e) => setS({ ...s, end: e.target.value })} />
+        </Field>
         <Field label="Type">
           <select className="select" value={s.kind} onChange={(e) => setS({ ...s, kind: e.target.value as BlockKind })}>
             {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </Field>
-        <Field label="Date"><input className="input" type="date" value={s.date} onChange={(e) => setS({ ...s, date: e.target.value })} /></Field>
-        <Field label="Start"><input className="input" type="time" value={s.start} onChange={(e) => setS({ ...s, start: e.target.value })} /></Field>
-        <Field label="End" hint={valid ? `Planned: ${fmtMinutes(blockMinutes(s.start, s.end))}` : undefined} error={s.start === s.end ? 'End must differ from start' : undefined}>
-          <input className="input" type="time" value={s.end} onChange={(e) => setS({ ...s, end: e.target.value })} />
-        </Field>
-        <Field label="Title (optional)" className="wide"><input className="input" value={s.title} placeholder={s.kind === 'study' ? 'e.g. Laplace transform — concepts' : 'e.g. College'} onChange={(e) => setS({ ...s, title: e.target.value })} /></Field>
         {s.kind === 'study' && <>
           <TopicPicker idx={v.idx} value={sel} onChange={setSel} />
           <Field label="Question target"><NumInput value={s.questionTarget} allowEmpty onChange={(n) => setS({ ...s, questionTarget: n })} placeholder="Optional" /></Field>
         </>}
-        <Field label="Notes" className="wide"><textarea className="textarea" value={s.notes} onChange={(e) => setS({ ...s, notes: e.target.value })} /></Field>
+        <Field label="Title (optional)" className="wide"><input className="input" value={s.title} placeholder={s.kind === 'study' ? 'Uses the topic name if left empty' : 'e.g. College'} onChange={(e) => setS({ ...s, title: e.target.value })} /></Field>
+        <Field label="Notes (optional)" className="wide"><input className="input" value={s.notes} onChange={(e) => setS({ ...s, notes: e.target.value })} /></Field>
       </div>
-      {clash.length > 0 && <Alert tone="warn">This overlaps with {clash.map((c) => `${c.title || KIND_LABEL[c.kind]} (${c.start}–${c.end})`).join(', ')}. You can still save it.</Alert>}
-      {session && s.kind === 'study' && (
-        <div className="card tint stack">
-          <strong>How did it go?</strong>
-          <Seg value={s.status === 'missed' || s.status === 'moved' ? 'planned' : s.status} label="Session status" onChange={(st) => setS({ ...s, status: st })}
-            options={[{ value: 'planned', label: 'Not done yet' }, { value: 'partial', label: 'Partly done' }, { value: 'done', label: 'Completed' }]} />
-          {(s.status === 'done' || s.status === 'partial') && (
-            <Field label="Actual time spent (minutes)" hint="This goes into your study log."><NumInput value={actual} onChange={setActual} max={1440} /></Field>
-          )}
-        </div>
-      )}
+      {clash.length > 0 && <Alert tone="info">This overlaps with {clash.map((c) => `${c.title || KIND_LABEL[c.kind]} (${fmtTime(c.start)}–${fmtTime(c.end)})`).join(', ')}. You can still save it.</Alert>}
     </Modal>
   );
 }
@@ -97,6 +83,7 @@ function QuestionLogForm({ log, preset, onClose }: { log?: QuestionLog; preset?:
   const ui = useUI();
   const [l, setL] = useState<QuestionLog>(() => log ?? { ...blankQLog(v.cycle.id, ui.today), ...preset });
   const [sel, setSel] = useSel(l.topicId ?? l.chapterId ?? (l.subjectId || null), l.subjectId || null);
+  const [noteMistake, setNoteMistake] = useState(false);
   const errs: string[] = [];
   if (!sel.subjectId) errs.push('Choose a subject.');
   if (l.correct + l.incorrect > l.attempted) errs.push('Correct + incorrect can’t be more than attempted.');
@@ -107,6 +94,7 @@ function QuestionLogForm({ log, preset, onClose }: { log?: QuestionLog; preset?:
     if (errs.length) return;
     A.saveQuestionLog({ ...l, subjectId: sel.subjectId!, chapterId: sel.chapterId, topicId: sel.topicId });
     ui.toast(log ? 'Practice record updated' : `Saved ${l.attempted} questions`);
+    if (noteMistake) { ui.open({ kind: 'error', preset: { subjectId: sel.subjectId!, topicId: sel.topicId ?? sel.chapterId, reference: l.source ? `Practice: ${l.source}` : 'Practice', date: l.date } }); return; }
     if (again) setL({ ...blankQLog(v.cycle.id, l.date), type: l.type, source: l.source, difficulty: l.difficulty, pyqYear: l.pyqYear });
     else onClose();
   };
@@ -122,7 +110,7 @@ function QuestionLogForm({ log, preset, onClose }: { log?: QuestionLog; preset?:
       <div className="form-grid">
         <TopicPicker idx={v.idx} value={sel} onChange={setSel} requireSubject />
         <Field label="Date"><input className="input" type="date" value={l.date} onChange={(e) => setL({ ...l, date: e.target.value })} /></Field>
-        <Field label="Question type">
+        <Field label="Type">
           <select className="select" value={l.type} onChange={(e) => setL({ ...l, type: e.target.value as QType })}>
             {Object.entries(QTYPE_LABEL).map(([k, lb]) => <option key={k} value={k}>{lb}</option>)}
           </select>
@@ -142,6 +130,7 @@ function QuestionLogForm({ log, preset, onClose }: { log?: QuestionLog; preset?:
         <Field label="Accuracy"><div className="input" aria-live="polite">{pctText(acc)}</div></Field>
         <Field label="Notes" className="wide"><input className="input" value={l.notes} onChange={(e) => setL({ ...l, notes: e.target.value })} /></Field>
       </div>
+      {!log && <Check checked={noteMistake} onChange={setNoteMistake}>After saving, note a mistake from this practice</Check>}
       {errs.length > 0 && l.attempted > 0 && <Alert tone="warn">{errs.join(' ')}</Alert>}
     </Modal>
   );
@@ -193,7 +182,7 @@ function ErrorForm({ entry, preset, onClose }: { entry?: ErrorEntry; preset?: Pa
 export function blankFormula(): Formula {
   return { id: newId('fo'), subjectId: '', topicId: null, title: '', latex: '', derivation: '', explanation: '', example: '', important: false, updatedAt: '' };
 }
-function FormulaForm({ formula, preset, onClose }: { formula?: Formula; preset?: Partial<Formula>; onClose: () => void }) {
+export function FormulaForm({ formula, preset, onClose }: { formula?: Formula; preset?: Partial<Formula>; onClose: () => void }) {
   const v = useCycle();
   const ui = useUI();
   const [f, setF] = useState<Formula>(() => formula ?? { ...blankFormula(), ...preset });
@@ -224,7 +213,7 @@ function FormulaForm({ formula, preset, onClose }: { formula?: Formula; preset?:
 }
 
 // ───────── Note ─────────
-function NoteForm({ note, preset, onClose }: { note?: Note; preset?: Partial<Note>; onClose: () => void }) {
+export function NoteForm({ note, preset, onClose }: { note?: Note; preset?: Partial<Note>; onClose: () => void }) {
   const v = useCycle();
   const ui = useUI();
   const [n, setN] = useState<Note>(() => note ?? { id: newId('no'), title: '', subjectId: null, topicId: null, body: '', points: '', date: ui.today, tags: [], updatedAt: '', ...preset });
@@ -305,11 +294,15 @@ export function TopicEditor({ topicId, onDone }: { topicId: string; onDone?: () 
 function TopicModal({ topicId, onClose }: { topicId?: string; onClose: () => void }) {
   const v = useCycle();
   const [sel, setSel] = useSel(topicId);
+  const [tab, setTab] = useState<'progress' | 'notes'>('progress');
   const id = sel.topicId;
   return (
     <Modal open onClose={onClose} title={id ? nodeName(v.idx, id) : 'Update a topic'} wide>
       {!topicId && <div className="form-grid"><TopicPicker idx={v.idx} value={sel} onChange={setSel} requireSubject /></div>}
-      {id ? <TopicEditor key={id} topicId={id} onDone={onClose} /> : <div className="muted small">Pick a subject, chapter and topic.</div>}
+      {id ? <>
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'progress', label: 'Progress' }, { value: 'notes', label: 'Notes & formulas' }]} />
+        {tab === 'progress' ? <TopicEditor key={id} topicId={id} onDone={onClose} /> : <TopicResources subjectId={sel.subjectId!} topicId={id} />}
+      </> : <div className="muted small">Pick a subject, chapter and topic.</div>}
     </Modal>
   );
 }
@@ -363,19 +356,14 @@ function TimerModal({ subjectId, topicId, sessionId, onClose }: { subjectId?: st
   const tm = d.timer;
   const now = useNow(1000, !!tm);
   const [sel, setSel] = useSel(topicId ?? subjectId ?? null, subjectId ?? null);
-  const [pomo, setPomo] = useState(false);
-  const [work, setWork] = useState<number | null>(25);
-  const [brk, setBrk] = useState<number | null>(5);
   const [saving, setSaving] = useState<StudyLog | null>(null);
   if (saving) return <StudyLogForm log={saving} isNew onClose={onClose} />;
   if (!tm) {
     return (
       <Modal open onClose={onClose} title="Start focus timer"
-        footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => { A.startTimer({ subjectId: sel.subjectId, topicId: sel.topicId ?? sel.chapterId, sessionId, pomodoro: pomo ? { work: work || 25, brk: brk || 5 } : null }); ui.toast('Timer started'); }}><Icon name="play" size={14} />Start</button></>}>
+        footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => { A.startTimer({ subjectId: sel.subjectId, topicId: sel.topicId ?? sel.chapterId, sessionId, pomodoro: null }); ui.toast('Timer started'); }}><Icon name="play" size={14} />Start</button></>}>
         <div className="form-grid"><TopicPicker idx={v.idx} value={sel} onChange={setSel} /></div>
-        <Check checked={pomo} onChange={setPomo}>Use Pomodoro rounds (optional)</Check>
-        {pomo && <div className="form-grid"><Field label="Focus minutes"><NumInput value={work} onChange={setWork} min={5} max={180} /></Field><Field label="Break minutes"><NumInput value={brk} onChange={setBrk} min={1} max={60} /></Field></div>}
-        <p className="small muted">The timer keeps running if you refresh or close the tab. Paused time is not counted.</p>
+        <p className="small muted">Optional. The timer keeps running if you refresh or close the tab, and paused time isn’t counted.{sessionId ? ' When you stop, the time is added to this session.' : ''}</p>
       </Modal>
     );
   }
@@ -436,34 +424,29 @@ export function TimerDock() {
   );
 }
 
-// ───────── Study log ─────────
+// ───────── Study log (short) ─────────
 function StudyLogForm({ log, preset, isNew, onClose }: { log?: StudyLog; preset?: Partial<StudyLog>; isNew?: boolean; onClose: () => void }) {
   const v = useCycle();
   const ui = useUI();
   const [l, setL] = useState<StudyLog>(() => log ?? { ...A.blankLog(ui.today), ...preset });
   const [sel, setSel] = useSel(l.topicId ?? l.subjectId, l.subjectId);
-  const ok = l.minutes > 0 && isValidISO(l.date);
+  const ok = l.minutes > 0 && l.minutes <= 1440 && isValidISO(l.date);
   return (
-    <Modal open onClose={onClose} title={isNew && l.source === 'timer' ? `Saved ${fmtMinutes(l.minutes)} of study` : log ? 'Edit study log' : 'Add study time'} wide
+    <Modal open onClose={onClose} title={isNew ? `Saved ${fmtMinutes(l.minutes)} of study` : log ? 'Edit study time' : 'Add study time'} wide
       footer={<>
-        {log && <button className="btn danger" onClick={async () => { if (await ui.confirm({ title: 'Delete this study log?', danger: true, confirmLabel: 'Delete' })) { A.deleteStudyLog(l.id); onClose(); } }}>Delete</button>}
+        {log && !isNew && <button className="btn danger" onClick={async () => { if (await ui.confirm({ title: 'Delete this study time?', danger: true, confirmLabel: 'Delete' })) { A.deleteStudyLog(l.id); onClose(); } }}>Delete</button>}
         <span className="grow" />
         <button className="btn" onClick={onClose}>{isNew ? 'Done' : 'Cancel'}</button>
-        <button className="btn primary" disabled={!ok} onClick={() => { A.saveStudyLog({ ...l, subjectId: sel.subjectId, topicId: sel.topicId ?? sel.chapterId }); ui.toast('Study log saved'); onClose(); }}>{isNew ? 'Save details' : 'Save'}</button>
+        <button className="btn primary" disabled={!ok} onClick={() => { A.saveStudyLog({ ...l, subjectId: sel.subjectId, topicId: sel.topicId ?? sel.chapterId }); ui.toast('Saved'); onClose(); }}>{isNew ? 'Save note' : 'Save'}</button>
       </>}>
-      {isNew && <Alert tone="good">Your time is saved. Add a quick note about the session if you like.</Alert>}
+      {isNew && <Alert tone="good">Your time is saved. Add the questions you solved or a short note if you like.</Alert>}
       <div className="form-grid">
         <Field label="Date"><input className="input" type="date" value={l.date} onChange={(e) => setL({ ...l, date: e.target.value })} /></Field>
         <Field label="Minutes studied"><NumInput aria-label="Minutes studied" value={l.minutes} onChange={(n) => setL({ ...l, minutes: n ?? 0 })} max={1440} /></Field>
         <Field label="Questions solved"><NumInput value={l.questions} onChange={(n) => setL({ ...l, questions: n ?? 0 })} /></Field>
         <TopicPicker idx={v.idx} value={sel} onChange={setSel} />
-        <Field label="What I studied" className="wide"><input className="input" value={l.studied} onChange={(e) => setL({ ...l, studied: e.target.value })} /></Field>
-        <Field label="What I completed"><textarea className="textarea" value={l.completed} onChange={(e) => setL({ ...l, completed: e.target.value })} /></Field>
-        <Field label="What I could not complete"><textarea className="textarea" value={l.notCompleted} onChange={(e) => setL({ ...l, notCompleted: e.target.value })} /></Field>
-        <Field label="Problems faced"><textarea className="textarea" value={l.problems} onChange={(e) => setL({ ...l, problems: e.target.value })} /></Field>
-        <Field label="What I should study next"><textarea className="textarea" value={l.next} onChange={(e) => setL({ ...l, next: e.target.value })} /></Field>
+        <Field label="Short note (optional)" className="wide"><input className="input" value={l.studied} onChange={(e) => setL({ ...l, studied: e.target.value })} /></Field>
       </div>
-      {l.questions > 0 && <p className="tiny muted">Tip: log the questions in Practice too, so they count toward accuracy and targets.</p>}
     </Modal>
   );
 }

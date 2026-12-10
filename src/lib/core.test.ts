@@ -3,16 +3,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as A from '../store/actions';
 import { __setDataForTests, applyBackup, exportJson, getData, hydrate, readBackup } from '../store/store';
 import { accuracyOf, consistency, milestoneList, nextMilestone, topicStats, weakTopics } from './analytics';
-import { addDays, blockMinutes, diffDays, weekStart } from './dates';
+import { addDays, diffDays, weekStart } from './dates';
 import { initialData, templateSyllabus } from './defaults';
 import { parseOutline, toOutline } from './outline';
-import { findFreeSlot, planCatchUp, suggestSessions } from './planner';
+import { effectiveStatus, sessionsFromTemplate } from './planner';
 import { dueDateFor, suggestNext } from './revision';
 import { pickQuestions, scoreAttempt, scoreQuestion } from './scoring';
 import { isSample, sampleQuestions } from '../data/sampleQuestions';
 import { buildIndex, nodeSummary, topicCalc } from './syllabus';
 import { actualFor, targetsFor } from './targets';
-import type { BankQuestion, Session } from './types';
+import type { BankQuestion } from './types';
 import { cycleView, examDate } from './view';
 
 const T = '2026-12-11';
@@ -192,38 +192,49 @@ describe('revision scheduling', () => {
   });
 });
 
-describe('planner', () => {
-  const c = () => view().cycle;
-  const mk = (over: Partial<Session>): Session => ({ ...A.blankSession(T), ...over });
-  it('finds a free slot around existing blocks', () => {
-    const busy = [{ start: '06:00', end: '09:00' }, { start: '10:00', end: '12:00' }];
-    expect(findFreeSlot(busy, c(), 60)).toBe('09:00');
-    expect(findFreeSlot(busy, c(), 90)).toBe('12:00');
+describe('study plan', () => {
+  it('never creates sessions on its own; only copies the student’s own weekly timetable when they turned that on', () => {
+    A.runDaily(T);
+    expect(view().sessions.length).toBe(0);
+    const c = view().cycle;
+    const dow = new Date(T + 'T00:00').getDay();
+    A.saveTemplateBlock({ id: 'b1', cycleId: c.id, day: dow, kind: 'study', title: 'Maths', start: '07:00', end: '09:00', subjectId: 'em', chapterId: null, topicId: null, questionTarget: 20, notes: '' });
+    const next = addDays(T, 7); // same weekday next week
+    A.runDaily(next);
+    const s = view().sessions;
+    expect(s.length).toBe(1);
+    expect([s[0].title, s[0].date]).toEqual(['Maths', next]);
+    A.runDaily(next); // idempotent
+    expect(view().sessions.length).toBe(1);
+    expect(sessionsFromTemplate(view().template, c.id, addDays(T, 1)).length).toBe(0);
   });
-  it('catch-up never exceeds the per-day cap and keeps unplaced time visible', () => {
-    const missed = mk({ date: '2026-12-10', start: '09:00', end: '13:00' });
-    const plan = planCatchUp({ pending: [{ session: missed, minutes: 240 }], cycle: { ...c(), maxCatchUpMinPerDay: 60 }, sessions: [], from: T, horizonDays: 3 });
-    const perDay = new Map<string, number>();
-    for (const p of plan.proposals) perDay.set(p.date, (perDay.get(p.date) ?? 0) + p.minutes);
-    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(60);
-    expect(plan.unplacedMin).toBe(60);
-  });
-  it('moving a missed session keeps the original record', () => {
-    const s = mk({ date: '2026-12-09', title: 'Laplace' });
+  it('a past session that was not done shows as missed, and nothing reschedules it', () => {
+    const s = { ...A.blankSession(addDays(T, -2)), title: 'Laplace' };
     A.saveSession(s);
-    A.moveSession(s.id, T, '18:00', undefined, T);
-    const all = view().sessions;
-    expect(all.find((x) => x.id === s.id)?.status).toBe('moved');
-    const copy = all.find((x) => x.movedFrom === s.id)!;
-    expect(copy.date).toBe(T);
-    expect(blockMinutes(copy.start, copy.end)).toBe(90);
+    A.runDaily(addDays(T, 1));
+    const all = view().sessions.filter((x) => x.title === 'Laplace');
+    expect(all.length).toBe(1);
+    expect(effectiveStatus(all[0], T)).toBe('missed');
   });
-  it('suggestions skip days the student already planned', () => {
-    A.saveSession(mk({ date: T }));
-    const v = view();
-    const sug = suggestSessions({ cycle: v.cycle, idx: v.idx, progress: v.prog, template: [], sessions: v.sessions, revisions: [], from: T, days: 2 });
-    expect(sug.every((s) => s.date !== T)).toBe(true);
-    expect(sug.filter((s) => s.date === addDays(T, 1)).reduce((a, s) => a + blockMinutes(s.start, s.end), 0)).toBe(360);
+  it('completing a session records time, questions and a short note once', () => {
+    const s = A.blankSession(T);
+    A.saveSession(s);
+    A.completeSession(s.id, 'partial', 45, { questions: 12, note: 'Did half the sheet' });
+    A.completeSession(s.id, 'done', 90, { questions: 20, note: 'Finished' });
+    const logs = view().studyLogs.filter((l) => l.sessionId === s.id);
+    expect(logs.length).toBe(1);
+    expect([logs[0].minutes, logs[0].questions, logs[0].studied]).toEqual([90, 20, 'Finished']);
+    A.completeSession(s.id, 'planned', null);
+    expect(view().studyLogs.filter((l) => l.sessionId === s.id).length).toBe(0);
+  });
+  it('older saves with suggestion modes are migrated to manual planning without losing sessions', () => {
+    const d = initialData();
+    d.cycles[0].planningMode = 'automatic';
+    d.cycles[0].autoTimetable = true;
+    d.sessions = [{ ...A.blankSession(T), cycleId: d.cycles[0].id, source: 'suggested' }];
+    const h = hydrate(JSON.parse(JSON.stringify(d)));
+    expect([h.cycles[0].planningMode, h.cycles[0].autoTimetable]).toEqual(['manual', false]);
+    expect(h.sessions.length).toBe(1);
   });
 });
 
