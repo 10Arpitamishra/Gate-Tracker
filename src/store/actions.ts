@@ -7,7 +7,7 @@ import {
   dailyTargetsToRecurring, makeCycle, newId, suggestedMilestones, templateSyllabus, type CycleInput,
 } from '../lib/defaults';
 import { parseOutline } from '../lib/outline';
-import { sessionMinutes, sessionsFromTemplate, suggestSessions, type CatchUpProposal } from '../lib/planner';
+import { nowRoundedMin, sessionMinutes, sessionsFromTemplate, suggestSessions, type CatchUpProposal } from '../lib/planner';
 import { dueDateFor } from '../lib/revision';
 import { scoreAttempt } from '../lib/scoring';
 import { blankProgress, buildIndex, descendants, topicCalc, topicOf } from '../lib/syllabus';
@@ -374,7 +374,7 @@ export function runDaily(today = todayStr()) {
     sessions = [...sessions, ...sessionsFromTemplate(d.template, cid, today)];
   }
   if (v.cycle.planningMode === 'automatic' && v.cycle.autoTimetable) {
-    const sugg = suggestSessions({ cycle: v.cycle, idx: v.idx, progress: v.prog, template: v.template, sessions: sessions.filter((s) => s.cycleId === cid), revisions: v.revisions, from: today, days: 1 });
+    const sugg = suggestSessions({ cycle: v.cycle, idx: v.idx, progress: v.prog, template: v.template, sessions: sessions.filter((s) => s.cycleId === cid), revisions: v.revisions, from: today, days: 1, nowMin: today === todayStr() ? nowRoundedMin() : 0 });
     sessions = [...sessions, ...sugg];
   }
   setCollections({ sessions, meta: { ...d.meta, materialized: { ...d.meta.materialized, [cid]: today } } });

@@ -277,7 +277,7 @@ export function TopicEditor({ topicId, onDone }: { topicId: string; onDone?: () 
             {STATUSES.map((s, i) => <option key={s} value={i}>{i + 1}. {s}</option>)}
           </select>
         </Field>
-        <Field label="Confidence"><Stars value={d.confidence} onChange={(c) => setD({ ...d, confidence: c })} /></Field>
+        <Field group label="Confidence"><Stars value={d.confidence} onChange={(c) => setD({ ...d, confidence: c })} /></Field>
         <Field label="Difficulty">
           <select className="select" value={d.difficulty ?? ''} onChange={(e) => setD({ ...d, difficulty: (e.target.value || null) as typeof d.difficulty })}>
             <option value="">Not set</option><option value="easy">Easy</option><option value="moderate">Moderate</option><option value="difficult">Difficult</option>

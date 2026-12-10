@@ -155,6 +155,8 @@ export interface Session {
   source: 'manual' | 'weekly' | 'suggested' | 'catch-up';
   movedTo: string | null; // id of the replacement session
   movedFrom: string | null;
+  /** The student chose not to reschedule this missed work (the record is kept). */
+  dismissed?: boolean;
   createdAt: string;
 }
 

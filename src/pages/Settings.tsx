@@ -79,7 +79,7 @@ function ExamSettings() {
 
       <Card title="Daily routine">
         <div className="stack">
-          <Field label="Study days (the rest are rest days)">
+          <Field group label="Study days (the rest are rest days)">
             <div className="chip-row">{DAY_SHORT.map((d, i) => <button type="button" key={d} className={`chip-btn ${c.studyDays.includes(i) ? 'on' : ''}`} aria-pressed={c.studyDays.includes(i)} onClick={() => toggleDay(i)}>{d}</button>)}</div>
           </Field>
           <div className="form-grid">
@@ -99,7 +99,7 @@ function ExamSettings() {
               <option value="suggest-edit">Suggest a timetable that I can edit</option>
             </select>
           </Field>
-          <Field label="Planning mode">
+          <Field group label="Planning mode">
             <Seg value={c.planningMode} label="Planning mode" onChange={(m) => setC({ ...c, planningMode: m, autoTimetable: m === 'automatic' ? c.autoTimetable : false })} options={[{ value: 'manual', label: 'Manual' }, { value: 'automatic', label: 'Automatic' }, { value: 'hybrid', label: 'Hybrid' }]} />
           </Field>
           <p className="small muted">

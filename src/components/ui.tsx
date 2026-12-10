@@ -93,14 +93,18 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   );
 }
 
-export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <label className={`field ${className ?? ''}`}>
-      <span>{label}</span>
-      {children}
-      {error ? <div className="err">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
-    </label>
-  );
+/**
+ * A labelled form field. Use `group` when the content is a set of buttons (segmented control, chips, stars):
+ * a <label> would otherwise give every button the label's text as its name.
+ */
+export function Field({ label, hint, error, children, className, group }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string; group?: boolean }) {
+  const inner = <>
+    <span>{label}</span>
+    {children}
+    {error ? <div className="err">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
+  </>;
+  if (group) return <div role="group" aria-label={typeof label === 'string' ? label : undefined} className={`field ${className ?? ''}`}>{inner}</div>;
+  return <label className={`field ${className ?? ''}`}>{inner}</label>;
 }
 
 export function NumInput({ value, onChange, min = 0, max, step = 1, allowEmpty, ...rest }: { value: number | null; onChange: (n: number | null) => void; min?: number; max?: number; step?: number; allowEmpty?: boolean; 'aria-label'?: string; id?: string; name?: string; placeholder?: string }) {

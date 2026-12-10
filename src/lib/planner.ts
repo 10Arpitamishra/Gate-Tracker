@@ -20,6 +20,8 @@ export function effectiveStatus(s: Session, today: ISODate): Session['status'] {
 
 /** Minutes of a missed/partial session still to be made up. */
 export function pendingMinutes(s: Session, today: ISODate): number {
+  if (s.dismissed || s.movedTo || s.kind !== 'study') return 0;
+  if (s.status === 'partial' && s.date >= today) return 0;
   const st = effectiveStatus(s, today);
   if (st === 'missed') return sessionMinutes(s);
   if (st === 'partial') return Math.max(0, sessionMinutes(s) - (s.actualMin ?? 0));
@@ -63,7 +65,7 @@ export interface CatchUpPlan { proposals: CatchUpProposal[]; unplacedMin: number
  * each day gets at most `maxCatchUpMinPerDay` extra minutes and never more than the free study capacity
  * (daily study hours minus what is already planned). Long sessions are split.
  */
-export function planCatchUp(opts: { pending: { session: Session; minutes: number }[]; cycle: Cycle; sessions: Session[]; from: ISODate; horizonDays?: number }): CatchUpPlan {
+export function planCatchUp(opts: { pending: { session: Session; minutes: number }[]; cycle: Cycle; sessions: Session[]; from: ISODate; horizonDays?: number; nowMin?: number }): CatchUpPlan {
   const { cycle } = opts;
   const horizon = opts.horizonDays ?? 14;
   const capPerDay = Math.max(15, cycle.maxCatchUpMinPerDay);
@@ -80,7 +82,7 @@ export function planCatchUp(opts: { pending: { session: Session; minutes: number
     while (room >= 15 && queue.length) {
       const item = queue[0];
       const mins = Math.min(item.minutes, room);
-      const start = findFreeSlot(dayAll.concat(added.filter((s) => s.date === date)), cycle, mins);
+      const start = findFreeSlot(dayAll.concat(added.filter((s) => s.date === date)), cycle, mins, i === 0 ? opts.nowMin ?? 0 : 0);
       if (!start) break;
       const end = fromMin(toMin(start) + mins);
       proposals.push({ sessionId: item.session.id, title: item.session.title || 'Catch-up', date, start, end, minutes: mins });
@@ -103,6 +105,8 @@ export interface SuggestOptions {
   revisions: Revision[];
   from: ISODate;
   days: number;
+  /** Minutes past midnight right now; on the first day nothing is suggested before this. */
+  nowMin?: number;
   blockMin?: number;
   breakMin?: number;
 }
@@ -138,7 +142,7 @@ export function suggestSessions(o: SuggestOptions): Session[] {
     const busy: { start: HHMM; end: HHMM }[] = [...existing, ...fixed];
     let remaining = Math.round(o.cycle.hoursPerDay * 60);
     const dueRev = o.revisions.filter((r) => r.status === 'pending' && r.dueDate <= date);
-    let cursor = 0;
+    let cursor = i === 0 ? o.nowMin ?? 0 : 0;
     let first = true;
     while (remaining >= 20) {
       let len = Math.min(blockMin, remaining);
@@ -196,4 +200,9 @@ export function overlaps(a: { start: HHMM; end: HHMM }, b: { start: HHMM; end: H
   const [x] = busyIntervals([a]);
   const [y] = busyIntervals([b]);
   return x.a < y.b && y.a < x.b;
+}
+
+/** The next quarter hour from now, in minutes past midnight (used so nothing is planned in the past today). */
+export function nowRoundedMin(d = new Date()): number {
+  return Math.ceil((d.getHours() * 60 + d.getMinutes()) / 15) * 15;
 }

@@ -65,7 +65,7 @@ export function accuracyOf(s: Pick<TopicStat, 'correct' | 'incorrect' | 'mockCor
   return c + i ? c / (c + i) : null;
 }
 
-export type WeakReason = 'accuracy' | 'mistakes' | 'pyq' | 'revision' | 'confidence';
+export type WeakReason = 'accuracy' | 'mistakes' | 'pyq' | 'revision' | 'recall' | 'confidence';
 export interface WeakTopic { topic: SyllabusNode; subject: SyllabusNode | undefined; reasons: { kind: WeakReason; text: string; tip: string }[]; accuracy: number | null }
 
 /**
@@ -96,6 +96,10 @@ export function weakTopics(v: CycleView, today: ISODate, minQuestions = 5): Weak
     }
     if (s.revisionsOverdue > 0) {
       reasons.push({ kind: 'revision', text: `${s.revisionsOverdue} revision${s.revisionsOverdue > 1 ? 's' : ''} overdue`, tip: 'A short 20-minute revision today keeps it from slipping.' });
+    }
+    const lastRev = v.revisions.filter((r) => r.topicId === t.id && r.status === 'done').sort((a, b) => (b.doneDate ?? '').localeCompare(a.doneDate ?? ''))[0];
+    if (lastRev && ((lastRev.accuracy !== null && lastRev.accuracy < 60) || (lastRev.confidence !== null && lastRev.confidence <= 2))) {
+      reasons.push({ kind: 'recall', text: `Your last revision went poorly${lastRev.accuracy !== null ? ` (${Math.round(lastRev.accuracy)}% accuracy)` : ''}`, tip: 'Go back to your notes and formulas for this topic before the next revision.' });
     }
     if (p?.confidence !== null && p?.confidence !== undefined && p.confidence <= 2) {
       reasons.push({ kind: 'confidence', text: `You rated your confidence ${p.confidence}/5`, tip: 'Pick one sub-part you find hardest and spend one focused session on it.' });
