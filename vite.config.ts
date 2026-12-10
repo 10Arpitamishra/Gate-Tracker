@@ -6,6 +6,14 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  build: {
+    rollupOptions: {
+      output: {
+        // separate, long-cacheable chunks for the libraries
+        manualChunks: { react: ['react', 'react-dom', 'react-router-dom'], katex: ['katex'] },
+      },
+    },
+  },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],

@@ -383,6 +383,48 @@ try {
   await page.getByRole('button', { name: 'All sections', exact: true }).click();
   check('Mobile “More” menu reaches every section', (await modal().getByRole('button').count()) >= 16);
 
+  // ───────── A new student: onboarding, hybrid planning, dark theme ─────────
+  const ctx3 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p3 = await ctx3.newPage();
+  p3.on('pageerror', (e) => errors.push(e.message));
+  await p3.goto(BASE + '#/'); await p3.waitForTimeout(600);
+  await p3.getByRole('button', { name: 'Set up my own exam', exact: true }).click(); await p3.waitForTimeout(300);
+  await p3.getByLabel('Examination year').fill('2030');
+  await p3.locator('main select').first().selectOption('EE');
+  await p3.locator('input[type=date]').fill('2030-02-02');
+  check('Onboarding warns that only EC has a built-in syllabus', (await p3.locator('main').innerText()).includes('built in for EC only'));
+  await p3.getByRole('button', { name: 'Next', exact: true }).click();
+  await p3.getByRole('radio', { name: /Repeater/ }).click();
+  await p3.getByRole('button', { name: 'Next', exact: true }).click();
+  await p3.getByLabel('Hours per day').fill('2.5');
+  await p3.getByRole('button', { name: 'Next', exact: true }).click();
+  await p3.getByRole('radio', { name: /Suggest a timetable that I can edit/ }).click();
+  await p3.getByRole('button', { name: 'Next', exact: true }).click();
+  await p3.getByRole('radio', { name: /Revision and mock-focused/ }).click();
+  await p3.getByRole('button', { name: 'Next', exact: true }).click();
+  await p3.locator('.form-grid input').nth(2).fill('30');
+  await p3.getByRole('button', { name: 'Finish and go to dashboard', exact: true }).click(); await p3.waitForTimeout(500);
+  const h3 = (await p3.getByTestId('countdown').innerText()).replace(/\s+/g, ' ');
+  check('Onboarding sets up another student’s own exam (GATE 2030 EE, 2.5h a day)', h3.includes('GATE 2030 EE') && h3.includes('2.5h a day') && h3.includes('2 Feb 2030'), h3.slice(0, 120));
+  check('Another paper gets General Aptitude only (no pretend EC syllabus)', (await (await p3.goto(BASE + '#/syllabus'), p3.waitForTimeout(400), p3.locator('.tree-subject').count())) === 1);
+  check('Onboarding daily targets are applied', (await (await p3.goto(BASE + '#/targets'), p3.waitForTimeout(300), p3.getByTestId('target-questions').innerText())).includes('Planned 30'));
+  await p3.goto(BASE + '#/timetable'); await p3.waitForTimeout(300);
+  await p3.getByRole('tab', { name: 'Suggest a plan', exact: true }).click();
+  await p3.getByRole('button', { name: 'Make a suggestion', exact: true }).click(); await p3.waitForTimeout(200);
+  const sugg = await p3.getByLabel('Session title').count();
+  check('Hybrid mode suggests an editable plan', sugg > 0, `${sugg} sessions`);
+  await p3.getByLabel('Session title').first().fill('My edited session');
+  await p3.getByRole('button', { name: 'Add to timetable', exact: true }).click(); await p3.waitForTimeout(200);
+  await p3.getByRole('tab', { name: 'Week', exact: true }).click();
+  check('Edited suggestions are added to the timetable', (await p3.locator('.week').innerText()).includes('My edited session'));
+  await p3.goto(BASE + '#/settings'); await p3.waitForTimeout(300);
+  await p3.getByRole('tab', { name: 'Personalise', exact: true }).click();
+  await p3.getByRole('radio', { name: 'Dark', exact: true }).click(); await p3.waitForTimeout(200);
+  check('Dark theme can be switched on', (await p3.evaluate(() => document.documentElement.dataset.theme)) === 'dark');
+  await p3.goto(BASE + '#/'); await p3.waitForTimeout(400);
+  await p3.screenshot({ path: `${SHOTS}/dark-dashboard.png` });
+  await ctx3.close();
+
   // auto-submit when time runs out (fake clock)
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p2 = await ctx2.newPage();

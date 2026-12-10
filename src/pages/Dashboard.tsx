@@ -96,7 +96,7 @@ export default function Dashboard() {
               <Bar value={overall.completion} label="Syllabus completed" />
               {sylMs?.when && remainingTopics > 0 && weeksToSyl && (
                 <div className="small" style={{ color: '#c2b9b5' }}>
-                  Syllabus target: {fmtDate(sylMs.when)} · about {Math.ceil(remainingTopics / weeksToSyl)} topics a week to get there
+                  Syllabus target: {fmtDate(sylMs.when)} · about {plural(Math.ceil(remainingTopics / weeksToSyl), 'topic')} a week to get there
                 </div>
               )}
             </div>
