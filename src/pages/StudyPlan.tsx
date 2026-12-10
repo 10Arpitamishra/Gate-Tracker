@@ -173,7 +173,7 @@ function WeekView() {
           {start !== weekStart(ui.today) && <button className="btn ghost" onClick={() => setStart(weekStart(ui.today))}>This week</button>}
         </div>
         <span className="grow" />
-        {v.template.length > 0 && <button className="btn" onClick={() => { const n = A.fillFromTemplate(days.filter((d) => d >= ui.today)); ui.toast(n ? `Added ${plural(n, 'session')}` : 'Nothing new to add'); }}>Use my weekly schedule for this week</button>}
+        {v.template.length > 0 && <button className="btn" onClick={() => { const n = A.fillFromTemplate(days.filter((d) => d >= ui.today)); ui.toast(n ? `Added ${plural(n, 'session')}` : 'Nothing new to add'); }}>Use my weekly schedule</button>}
       </div>
       <div className="week-scroll">
         <div className="week">

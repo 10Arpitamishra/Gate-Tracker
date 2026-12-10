@@ -221,7 +221,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .subj-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 120px) 44px; gap: var(--s3); align-items: center; }
 
 /* ───────── Buttons ───────── */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--ctl); padding: 0 var(--s4); border-radius: var(--r-ctl); border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font-weight: 600; font-size: var(--t-base); cursor: pointer; text-decoration: none; white-space: nowrap; transition: background 0.15s, border-color 0.15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--ctl); padding: 0 var(--s4); border-radius: var(--r-ctl); border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font-weight: 600; font-size: var(--t-base); cursor: pointer; text-decoration: none; white-space: nowrap; max-width: 100%; transition: background 0.15s, border-color 0.15s; }
 .btn svg { flex: none; }
 .btn:hover { background: var(--surface-2); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -466,3 +466,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
   .week-col { min-height: 0; }
   .week-scroll { overflow-x: visible; }
 }
+
+/* On phones a long button label wraps inside the button instead of pushing it off the screen */
+@media (max-width: 640px) { .btn { white-space: normal; text-align: center; line-height: 1.25; } }
