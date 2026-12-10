@@ -4,6 +4,8 @@ import { Badge, Bar, Card, Empty, Field, PageHead, Stat, pctText } from '../comp
 import { useUI } from '../components/UIContext';
 import { weakTopics } from '../lib/analytics';
 import { EC_SYLLABUS_SOURCE } from '../data/syllabus-ec';
+import { OTHER_SYLLABUS_SOURCE } from '../data/syllabus-other';
+import { hasBuiltInSyllabus } from '../lib/defaults';
 import { nodeSummary, topicCalc, type SylIndex } from '../lib/syllabus';
 import { STATUSES, type SyllabusNode } from '../lib/types';
 import * as A from '../store/actions';
@@ -41,6 +43,7 @@ export default function Syllabus() {
   const { idx, prog, cycle } = v;
   const [q, setQ] = useState('');
   const [subject, setSubject] = useState('');
+  const [chapter, setChapter] = useState('');
   const [status, setStatus] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [special, setSpecial] = useState<Special>('');
@@ -49,7 +52,7 @@ export default function Syllabus() {
   const overall = nodeSummary(idx, prog, null, cycle.completedFrom);
   const weak = useMemo(() => weakTopics(v, ui.today), [v, ui.today]);
 
-  const filtering = !!(q.trim() || subject || status || difficulty || special);
+  const filtering = !!(q.trim() || subject || chapter || status || difficulty || special);
   const match = useMemo(() => {
     if (!filtering) return null;
     const weakIds = new Set(weak.map((w) => w.topic.id));
@@ -64,6 +67,7 @@ export default function Syllabus() {
       let x: SyllabusNode | undefined = n;
       while (x) { path.unshift(x); x = x.parentId ? idx.byId.get(x.parentId) : undefined; }
       if (subject && path[0].id !== subject) continue;
+      if (chapter && path[1]?.id !== chapter) continue;
       if (s && !path.some((pn) => pn.name.toLowerCase().includes(s))) continue;
       if (status) {
         if (status.startsWith('g:')) {
@@ -79,7 +83,7 @@ export default function Syllabus() {
       for (const pn of path) ok.add(pn.id);
     }
     return ok;
-  }, [filtering, q, subject, status, difficulty, special, idx, prog, weak, v.revisions, ui.today, cycle.completedFrom]);
+  }, [filtering, q, subject, chapter, status, difficulty, special, idx, prog, weak, v.revisions, ui.today, cycle.completedFrom]);
 
   const isOpen = (id: string) => (match ? match.has(id) : open.has(id));
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -105,7 +109,8 @@ export default function Syllabus() {
       <Card>
         <div className="form-grid">
           <Field label="Search"><input className="input" type="search" value={q} placeholder="Chapter or topic" onChange={(e) => setQ(e.target.value)} /></Field>
-          <Field label="Subject"><select className="select" value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">All subjects</option>{idx.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+          <Field label="Subject"><select className="select" value={subject} onChange={(e) => { setSubject(e.target.value); setChapter(''); }}><option value="">All subjects</option>{idx.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+          <Field label="Chapter"><select className="select" value={chapter} disabled={!subject} onChange={(e) => setChapter(e.target.value)}><option value="">All chapters</option>{(subject ? idx.children.get(subject) ?? [] : []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
           <Field label="Status">
             <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Any status</option>
@@ -120,7 +125,7 @@ export default function Syllabus() {
             </select>
           </Field>
         </div>
-        {filtering && <div className="row between" style={{ marginTop: 10 }}><span className="small muted">{match ? [...match].filter((id) => { const n = idx.byId.get(id); return n?.level === 'topic' || n?.level === 'subtopic'; }).length : 0} matching items</span><button className="btn xs ghost" onClick={() => { setQ(''); setSubject(''); setStatus(''); setDifficulty(''); setSpecial(''); }}>Clear filters</button></div>}
+        {filtering && <div className="row between" style={{ marginTop: 10 }}><span className="small muted">{match ? [...match].filter((id) => { const n = idx.byId.get(id); return n?.level === 'topic' || n?.level === 'subtopic'; }).length : 0} matching items</span><button className="btn xs ghost" onClick={() => { setQ(''); setSubject(''); setChapter(''); setStatus(''); setDifficulty(''); setSpecial(''); }}>Clear filters</button></div>}
       </Card>
 
       {editing && (
@@ -148,7 +153,7 @@ export default function Syllabus() {
           );
         })}
       </div>
-      <p className="tiny muted">“Official” marks items found in the official GATE syllabus document. “Extra” items are study subdivisions, not official headings. {EC_SYLLABUS_SOURCE}</p>
+      <p className="tiny muted">“Official” marks items found in the official GATE syllabus document. “Extra” items are study subdivisions, not official headings. {cycle.paper === 'EC' ? EC_SYLLABUS_SOURCE : hasBuiltInSyllabus(cycle.paper) ? OTHER_SYLLABUS_SOURCE : 'No built-in syllabus for this paper — add or import yours.'}</p>
     </div>
   );
 }

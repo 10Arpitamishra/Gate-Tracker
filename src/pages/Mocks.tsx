@@ -12,6 +12,7 @@ import { download } from '../lib/csv';
 import { fmtDate, fmtMinutes } from '../lib/dates';
 import { newId } from '../lib/defaults';
 import { pickQuestions } from '../lib/scoring';
+import { isSample, sampleQuestions } from '../data/sampleQuestions';
 import { nodeName } from '../lib/syllabus';
 import type { BankQuestion, MockQType, TestType } from '../lib/types';
 import * as A from '../store/actions';
@@ -35,6 +36,20 @@ export default function Mocks() {
       {tab === 'history' && <History />}
       {tab === 'plan' && <Planned />}
     </div>
+  );
+}
+
+function SamplePack() {
+  const v = useCycle();
+  const d = useData();
+  const ui = useUI();
+  const have = d.bank.filter((q) => isSample(q) && q.paper === v.cycle.paper);
+  const pack = sampleQuestions(v.cycle.paper, (id) => v.idx.byId.has(id));
+  if (!pack.length) return null;
+  return have.length ? (
+    <button className="btn sm ghost" onClick={async () => { if (await ui.confirm({ title: `Remove the ${have.length} sample questions?`, body: 'Your own questions and past results are not touched.', confirmLabel: 'Remove' })) { have.forEach((q) => A.deleteBankQuestion(q.id)); ui.toast('Sample questions removed'); } }}>Remove sample questions</button>
+  ) : (
+    <button className="btn sm violet" data-testid="add-samples" onClick={() => { A.addBankQuestions(pack); ui.toast(`Added ${plural(pack.length, 'sample question')}`); }}>Add {pack.length} sample questions</button>
   );
 }
 
@@ -70,7 +85,8 @@ function TakeTest({ goBank }: { goBank: () => void }) {
       <div className="stack loose">
         <Card title="Add questions to start testing">
           <p className="muted">The app doesn’t include ready-made questions — it will never invent “official” GATE questions. Add questions you trust (from GATE papers, books or your coaching) to your question bank, then build full mocks, subject, chapter, topic or custom tests from them with GATE marking and a timer.</p>
-          <div className="row wrap" style={{ marginTop: 12 }}><button className="btn primary" onClick={goBank}>Open question bank</button><button className="btn" onClick={() => ui.open({ kind: 'external' })}>Record a mock taken elsewhere</button></div>
+          <div className="row wrap" style={{ marginTop: 12 }}><button className="btn primary" onClick={goBank}>Open question bank</button><SamplePack /><button className="btn" onClick={() => ui.open({ kind: 'external' })}>Record a mock taken elsewhere</button></div>
+          <p className="small muted" style={{ marginTop: 10 }}>Want to try it first? The sample questions were written for this app to show how tests work. They are labelled “Sample”, are not GATE PYQs, and can be removed in one click.</p>
         </Card>
       </div>
     );
@@ -195,6 +211,7 @@ function Bank() {
     <div className="stack loose">
       <div className="row wrap">
         <button className="btn primary" onClick={() => setForm({})}><Icon name="plus" size={16} />Add question</button>
+        <SamplePack />
         <span className="grow" />
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={async (e) => {
           const f = e.target.files?.[0]; e.target.value = '';
@@ -222,7 +239,7 @@ function Bank() {
           {list.map((x) => (
             <div key={x.id} className="card" data-testid="bank-item">
               <div className="row wrap between">
-                <span className="row wrap" style={{ gap: 6 }}><Badge tone="dark">{x.type}</Badge><Badge>{x.marks} mark{x.marks > 1 ? 's' : ''}</Badge><span className="small muted">{[nodeName(v.idx, x.subjectId), x.topicId && nodeName(v.idx, x.topicId), x.pyqYear && `PYQ ${x.pyqYear}`, x.source].filter(Boolean).join(' · ')}</span></span>
+                <span className="row wrap" style={{ gap: 6 }}>{isSample(x) && <Badge tone="violet">Sample</Badge>}<Badge tone="dark">{x.type}</Badge><Badge>{x.marks} mark{x.marks > 1 ? 's' : ''}</Badge><span className="small muted">{[nodeName(v.idx, x.subjectId), x.topicId && nodeName(v.idx, x.topicId), x.pyqYear && `PYQ ${x.pyqYear}`, x.source].filter(Boolean).join(' · ')}</span></span>
                 <button className="btn xs" onClick={() => setForm({ q: x })}>Edit</button>
               </div>
               <div style={{ marginTop: 8 }}><MathText text={x.text} /></div>

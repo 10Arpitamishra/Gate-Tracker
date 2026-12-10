@@ -6,6 +6,7 @@ import { Badge, Card, Empty, Field, PageHead, Stat, Tabs, pctText } from '../com
 import { useUI } from '../components/UIContext';
 import { accuracyOf, bucketSeries, consistency, dailySeries, mockHistory, topicStats, weakTopics } from '../lib/analytics';
 import { download } from '../lib/csv';
+import { sectionHas } from '../lib/scoring';
 import { addDays, fmtDate, fmtHours, fmtMinutes, weekStart } from '../lib/dates';
 import { nodeSummary, subjectOf, topicCalc } from '../lib/syllabus';
 import { STATUSES, type QType } from '../lib/types';
@@ -218,7 +219,7 @@ function MocksTab() {
         {v.attempts.some((a) => a.result) ? (
           <div className="table-wrap"><table className="table"><thead><tr><th>Test</th>{v.cycle.mockPattern.sections.map((s) => <th key={s.id} className="r">{s.name}</th>)}<th className="r">Total</th></tr></thead>
             <tbody>{v.attempts.filter((a) => a.result).map((a) => (
-              <tr key={a.id}><td>{a.name}</td>{v.cycle.mockPattern.sections.map((s) => { const e = Object.entries(a.result!.bySubject).filter(([k]) => s.subjectIds.includes(k)); const sc = e.reduce((x, [, y]) => x + y.score, 0), mx = e.reduce((x, [, y]) => x + y.max, 0); return <td key={s.id} className="r num">{mx ? `${Math.round(sc * 100) / 100}/${mx}` : '—'}</td>; })}<td className="r num strong">{a.result!.score}/{a.result!.maxScore}</td></tr>
+              <tr key={a.id}><td>{a.name}</td>{v.cycle.mockPattern.sections.map((s) => { const e = Object.entries(a.result!.bySubject).filter(([k]) => sectionHas(s, k, v.cycle.mockPattern.sections)); const sc = e.reduce((x, [, y]) => x + y.score, 0), mx = e.reduce((x, [, y]) => x + y.max, 0); return <td key={s.id} className="r num">{mx ? `${Math.round(sc * 100) / 100}/${mx}` : '—'}</td>; })}<td className="r num strong">{a.result!.score}/{a.result!.maxScore}</td></tr>
             ))}</tbody></table></div>
         ) : <Empty title="No app tests yet" />}
       </Card>

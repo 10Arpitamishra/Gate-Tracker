@@ -38,7 +38,8 @@ function SaveNote() {
   const where = s.local === 'indexeddb' ? 'on this device' : s.local === 'localstorage' ? 'in browser storage' : 'nowhere (storage unavailable)';
   const cls = s.state === 'error' || s.local === 'memory' ? 'error' : s.state === 'saving' ? 'saving' : '';
   const label = s.state === 'error' ? 'Save failed — export a backup' : s.state === 'saving' ? 'Saving…' : `Saved ${where}`;
-  return <span data-testid="save-status"><span className={`save-dot ${cls}`} />{label}</span>;
+  const cloud = s.cloud === 'synced' ? ' · synced' : s.cloud === 'syncing' ? ' · syncing…' : s.cloud === 'error' ? ' · sync problem' : '';
+  return <span data-testid="save-status"><span className={`save-dot ${cls}`} />{label}{cloud}</span>;
 }
 
 function useTheme() {

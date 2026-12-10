@@ -1,4 +1,5 @@
 import { EC_SECTIONS, EC_SYLLABUS } from '../data/syllabus-ec';
+import { OTHER_SYLLABI } from '../data/syllabus-other';
 import { todayStr } from './dates';
 import { parseOutline } from './outline';
 import {
@@ -36,10 +37,16 @@ export function defaultMockPattern(paper: string): MockPattern {
     durationMin: 180,
     sections: paper === 'EC'
       ? EC_SECTIONS.map((s) => ({ ...s, subjectIds: [...s.subjectIds] }))
-      : [
-          { id: 'ga', name: 'General Aptitude', marks: 15, subjectIds: ['ga'] },
-          { id: 'core', name: 'Subject questions', marks: 85, subjectIds: [] },
-        ],
+      : hasBuiltInSyllabus(paper) && paper !== 'DA'
+        ? [
+            { id: 'ga', name: 'General Aptitude', marks: 15, subjectIds: ['ga'] },
+            { id: 'em', name: 'Engineering Mathematics', marks: 13, subjectIds: ['em'] },
+            { id: 'core', name: `${paper} subject questions`, marks: 72, subjectIds: [] },
+          ]
+        : [
+            { id: 'ga', name: 'General Aptitude', marks: 15, subjectIds: ['ga'] },
+            { id: 'core', name: 'Subject questions', marks: 85, subjectIds: [] },
+          ],
     mcqPenalty1: 1 / 3,
     mcqPenalty2: 2 / 3,
     msqPenalty: 0,
@@ -48,13 +55,21 @@ export function defaultMockPattern(paper: string): MockPattern {
   };
 }
 
-/** The template syllabus for a paper. Only EC ships with one; other papers start with General Aptitude only. */
+/** Papers that ship with a built-in syllabus (EC in detail; others condensed from the official documents). */
+export const hasBuiltInSyllabus = (paper: string) => paper === 'EC' || paper in OTHER_SYLLABI;
+
+/** The template syllabus for a paper. Unknown papers start with General Aptitude only. */
 export function templateSyllabus(paper: string): SyllabusNode[] {
   const all = parseOutline(EC_SYLLABUS);
   if (paper === 'EC') return all;
   const ga = new Set<string>();
   for (const n of all) if (n.id === 'ga' || (n.parentId && ga.has(n.parentId))) ga.add(n.id);
-  return all.filter((n) => ga.has(n.id));
+  const gaNodes = all.filter((n) => ga.has(n.id));
+  const own = OTHER_SYLLABI[paper];
+  if (!own) return gaNodes;
+  const nodes = parseOutline(own);
+  const subjects = nodes.filter((n) => !n.parentId).length;
+  return [...nodes, ...gaNodes.map((n) => (n.parentId ? n : { ...n, order: subjects }))];
 }
 
 export function defaultProfile(activeCycleId: string): Profile {

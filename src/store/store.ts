@@ -2,13 +2,23 @@ import { useSyncExternalStore } from 'react';
 import { SCHEMA_VERSION, defaultProfile, emptyData, initialData } from '../lib/defaults';
 import { cycleView, type CycleView } from '../lib/view';
 import { COLLECTION_KEYS, DASH_SECTIONS, type AppData, type CollectionKey } from '../lib/types';
+import * as cloud from './cloud';
 import { openLocal, type LocalAdapter, type LocalKind } from './storage';
 
-export interface SaveStatus { local: LocalKind; state: 'idle' | 'saving' | 'saved' | 'error'; lastSaved: number | null; error?: string; persisted: boolean | null }
+export interface SaveStatus {
+  local: LocalKind; state: 'idle' | 'saving' | 'saved' | 'error'; lastSaved: number | null; error?: string; persisted: boolean | null;
+  cloud: 'off' | 'signed-out' | 'syncing' | 'synced' | 'error'; email?: string; lastSync?: number; cloudError?: string;
+}
 
 let data: AppData = emptyData();
 let adapter: LocalAdapter | null = null;
-let status: SaveStatus = { local: 'memory', state: 'idle', lastSaved: null, persisted: null };
+let status: SaveStatus = { local: 'memory', state: 'idle', lastSaved: null, persisted: null, cloud: cloud.cloudConfigured ? 'signed-out' : 'off' };
+let stamps: Record<string, number> = {};
+let userId: string | null = null;
+const cloudDirty = new Set<CollectionKey>();
+let cloudTimer: ReturnType<typeof setTimeout> | null = null;
+/** On a brand-new install the starter data must never win over data already in the cloud. */
+let freshInstall = false;
 const listeners = new Set<() => void>();
 const statusListeners = new Set<() => void>();
 const dirty = new Set<CollectionKey>();
@@ -62,9 +72,10 @@ export async function initStore(): Promise<void> {
   adapter = await openLocal();
   setStatus({ local: adapter.kind });
   const raw = await adapter.loadAll();
+  stamps = (raw._stamps as Record<string, number>) ?? {};
   const isNew = !raw.cycles || !(raw.cycles as unknown[]).length;
   data = isNew ? initialData() : hydrate(raw);
-  if (isNew) { COLLECTION_KEYS.forEach((k) => dirty.add(k)); queueFlush(); }
+  if (isNew) { freshInstall = true; COLLECTION_KEYS.forEach((k) => dirty.add(k)); queueFlush(); }
   emit();
   try {
     if (navigator.storage?.persist) {
@@ -72,6 +83,7 @@ export async function initStore(): Promise<void> {
       setStatus({ persisted: already || (await navigator.storage.persist()) });
     }
   } catch { /* not supported */ }
+  if (cloud.cloudConfigured) void initCloud();
 }
 
 /** Replace some collections. Every change is written to the on-device database right away. */
@@ -99,14 +111,88 @@ export async function flush(): Promise<void> {
   if (!adapter || !dirty.size) { if (status.state === 'saving') setStatus({ state: 'saved' }); return; }
   const keys = [...dirty];
   dirty.clear();
+  const now = Date.now();
   try {
-    for (const k of keys) await adapter.put(k, data[k]);
+    const stamp = !freshInstall;
+    freshInstall = false;
+    for (const k of keys) { await adapter.put(k, data[k]); if (stamp) { stamps[k] = now; cloudDirty.add(k); } }
+    await adapter.put('_stamps', stamps);
     setStatus({ state: 'saved', lastSaved: Date.now(), error: undefined });
   } catch (e) {
     keys.forEach((k) => dirty.add(k));
     setStatus({ state: 'error', error: e instanceof Error ? e.message : String(e) });
   }
+  scheduleCloudPush();
 }
+
+// ───────── Optional cloud sync (Supabase) ─────────
+async function initCloud() {
+  try {
+    const u = await cloud.currentUser();
+    await cloud.onAuthChange((nu) => {
+      const changed = (nu?.id ?? null) !== userId;
+      userId = nu?.id ?? null;
+      setStatus({ cloud: userId ? 'synced' : 'signed-out', email: nu?.email });
+      if (changed && userId) void syncNow();
+    });
+    userId = u?.id ?? null;
+    if (/[?&]code=/.test(window.location.search)) history.replaceState(null, '', window.location.pathname + window.location.hash);
+    setStatus({ cloud: userId ? 'syncing' : 'signed-out', email: u?.email });
+    if (userId) await syncNow();
+  } catch (e) {
+    setStatus({ cloud: 'error', cloudError: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** Two-way merge: for each collection the newer copy (this device or the cloud) wins. */
+export async function syncNow(): Promise<void> {
+  if (!userId) return;
+  setStatus({ cloud: 'syncing', cloudError: undefined });
+  try {
+    const rows = await cloud.pullAll();
+    const patch: Record<string, unknown> = {};
+    const remote: Record<string, number> = {};
+    for (const r of rows) {
+      const ts = new Date(r.updated_at).getTime();
+      remote[r.key] = ts;
+      if (!(COLLECTION_KEYS as readonly string[]).includes(r.key)) continue;
+      if (ts > (stamps[r.key] ?? 0)) { patch[r.key] = r.data; stamps[r.key] = ts; }
+    }
+    if (Object.keys(patch).length) {
+      data = hydrate({ ...data, ...patch } as unknown as Record<string, unknown>);
+      for (const k of Object.keys(patch)) await adapter?.put(k, data[k as CollectionKey]);
+      await adapter?.put('_stamps', stamps);
+      emit();
+    }
+    const toPush = COLLECTION_KEYS.filter((k) => !(k in remote) || (stamps[k] ?? 0) > remote[k]);
+    await cloud.pushRows(userId, toPush.map((k) => ({ key: k, data: data[k], updatedAt: stamps[k] ?? Date.now() })));
+    cloudDirty.clear();
+    setStatus({ cloud: 'synced', lastSync: Date.now() });
+  } catch (e) {
+    setStatus({ cloud: 'error', cloudError: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+function scheduleCloudPush() {
+  if (!userId || !cloudDirty.size) return;
+  if (cloudTimer) clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(async () => {
+    const keys = [...cloudDirty];
+    cloudDirty.clear();
+    try {
+      setStatus({ cloud: 'syncing' });
+      await cloud.pushRows(userId!, keys.map((k) => ({ key: k, data: data[k], updatedAt: stamps[k] ?? Date.now() })));
+      setStatus({ cloud: 'synced', lastSync: Date.now(), cloudError: undefined });
+    } catch (e) {
+      keys.forEach((k) => cloudDirty.add(k));
+      // data is safe on this device; the cloud retries on the next change or "Sync now"
+      setStatus({ cloud: 'error', cloudError: e instanceof Error ? e.message : String(e) });
+    }
+  }, 1500);
+}
+export const cloudConfigured = cloud.cloudConfigured;
+export const signInWithEmail = cloud.signInWithEmail;
+export async function signOut() { await cloud.signOut(); userId = null; setStatus({ cloud: 'signed-out', email: undefined }); }
 
 // ───────── Backup ─────────
 export const BACKUP_APP = 'gate-prep-tracker';
@@ -135,6 +221,7 @@ export function applyBackup(next: AppData): void {
 
 export async function eraseAll(): Promise<void> {
   await adapter?.clear();
+  stamps = {};
   applyBackup(initialData());
 }
 

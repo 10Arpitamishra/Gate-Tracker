@@ -6,7 +6,7 @@ import { MathText } from '../components/MathText';
 import { Alert, Badge, Card, Empty, PageHead, Seg, Stat, pctText, plural } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { fmtClock, fmtDate, dateOf } from '../lib/dates';
-import { slowQuestions } from '../lib/scoring';
+import { sectionHas, slowQuestions } from '../lib/scoring';
 import { nodeName, topicOf } from '../lib/syllabus';
 import * as A from '../store/actions';
 import { useCycle, useData } from '../store/store';
@@ -39,7 +39,7 @@ export default function MockResult() {
   const weak = topics.filter((t) => t.total >= 1 && t.correct / t.total < 0.5).sort((a, b) => a.correct / a.total - b.correct / b.total);
   const strong = topics.filter((t) => t.total >= 1 && t.correct / t.total >= 0.8).sort((a, b) => b.total - a.total);
   const sections = v.cycle.mockPattern.sections.map((s) => {
-    const subs = Object.entries(r.bySubject).filter(([sid]) => s.subjectIds.includes(sid));
+    const subs = Object.entries(r.bySubject).filter(([sid]) => sectionHas(s, sid, v.cycle.mockPattern.sections));
     return { name: s.name, score: subs.reduce((a, [, x]) => a + x.score, 0), max: subs.reduce((a, [, x]) => a + x.max, 0) };
   }).filter((s) => s.max > 0);
   const shown = att.snapshot.filter((q) => filter === 'all' || (filter === 'slow' ? slow.has(q.id) : byQ.get(q.id)!.status === filter));

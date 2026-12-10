@@ -29,6 +29,10 @@ jobs:
         run: npm test
       - name: Type-check and build
         run: npm run build
+        env:
+          # Optional: add these as repository secrets to switch on sync across devices (see README).
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - name: Browser acceptance tests (Chrome)
         run: npm run test:e2e
       - name: Keep screenshots from the acceptance tests

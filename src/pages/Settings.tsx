@@ -6,12 +6,12 @@ import { useUI } from '../components/UIContext';
 import { EC_SYLLABUS } from '../data/syllabus-ec';
 import { download, toCSV } from '../lib/csv';
 import { DAY_SHORT, fmtDate, isValidISO, isValidTime } from '../lib/dates';
-import { PAPERS, DEFAULT_REVISION_INTERVALS, modeForPreference, paperName } from '../lib/defaults';
+import { PAPERS, DEFAULT_REVISION_INTERVALS, hasBuiltInSyllabus, modeForPreference, paperName } from '../lib/defaults';
 import { toOutline } from '../lib/outline';
 import { ancestors, topicCalc } from '../lib/syllabus';
 import { DASH_SECTIONS, STATUSES, type AppData, type Cycle, type MockPattern, type Theme } from '../lib/types';
 import * as A from '../store/actions';
-import { applyBackup, eraseAll, exportJson, readBackup, useCycle, useData, useSaveStatus } from '../store/store';
+import { applyBackup, cloudConfigured, eraseAll, exportJson, readBackup, signInWithEmail, signOut, syncNow, useCycle, useData, useSaveStatus } from '../store/store';
 import { exportsFor } from './exports';
 
 type Tab = 'exam' | 'plan' | 'mock' | 'look' | 'syllabus' | 'data';
@@ -74,7 +74,7 @@ function ExamSettings() {
             </select>
           </Field>
         </div>
-        {c.paper !== v.cycle.paper && <Alert tone="info">Changing the paper doesn’t replace your syllabus. Import the {c.paper} syllabus in Settings → Syllabus, or create a new exam cycle for it.</Alert>}
+        {c.paper !== v.cycle.paper && <Alert tone="info">Changing the paper doesn’t replace your syllabus. {hasBuiltInSyllabus(c.paper) ? `Load the built-in ${c.paper} syllabus in Settings → Syllabus,` : `Import the ${c.paper} syllabus in Settings → Syllabus,`} or create a new exam cycle for it.</Alert>}
       </Card>
 
       <Card title="Daily routine">
@@ -262,9 +262,11 @@ function LookSettings() {
   );
 }
 
+const BUILT_IN = PAPERS.map((p) => p.code).filter(hasBuiltInSyllabus);
 function SyllabusSettings() {
   const v = useCycle();
   const ui = useUI();
+  const [paper, setPaper] = useState(hasBuiltInSyllabus(v.cycle.paper) ? v.cycle.paper : 'EC');
   const [text, setText] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const run = async (mode: 'append' | 'replace') => {
@@ -281,6 +283,19 @@ function SyllabusSettings() {
   };
   return (
     <div className="stack loose">
+      <Card title="Built-in syllabus" sub={`Built in: EC (detailed, with subtopics), ${BUILT_IN.filter((p) => p !== 'EC').join(', ')} (condensed from the official GATE 2026 syllabus).`}>
+        <div className="row wrap">
+          <select className="select" style={{ maxWidth: 360 }} aria-label="Built-in syllabus" value={paper} onChange={(e) => setPaper(e.target.value)}>
+            {PAPERS.filter((p) => hasBuiltInSyllabus(p.code)).map((p) => <option key={p.code} value={p.code}>{p.code} — {p.name}</option>)}
+          </select>
+          <button className="btn sm" onClick={async () => {
+            if (!(await ui.confirm({ title: `Use the built-in ${paper} syllabus for ${v.cycle.name}?`, body: 'The syllabus is replaced. Topics that exist in both keep their progress, and topics you added yourself are kept. Practice logs, mocks and notes are not touched.', confirmLabel: 'Use it' }))) return;
+            const n = A.loadBuiltInSyllabus(paper);
+            if (paper !== v.cycle.paper) A.updateCycle(v.cycle.id, { paper, paperName: paperName(paper) });
+            ui.toast(`Loaded ${n} items`);
+          }}>Use this syllabus</button>
+        </div>
+      </Card>
       <Card title="Import a syllabus" sub="For another paper, or to add a batch of your own topics.">
         <p className="small muted">One item per line: <span className="kbd">S Subject</span>, <span className="kbd">C Chapter</span>, <span className="kbd">T Topic</span>, <span className="kbd">- Subtopic</span>. Or use indentation (2 spaces per level). Imported items are marked “Yours”.</p>
         <textarea className="textarea" style={{ minHeight: 180, fontFamily: 'ui-monospace, Menlo, monospace', marginTop: 8 }} aria-label="Syllabus outline" placeholder={'S Power Systems\nC Load Flow\nT Gauss-Seidel method\n- Convergence'} value={text} onChange={(e) => setText(e.target.value)} />
@@ -310,6 +325,7 @@ function DataSettings() {
   const st = useSaveStatus();
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<AppData | null>(null);
+  const [email, setEmail] = useState('');
   const backup = () => {
     const json = exportJson();
     download(`GATE tracker backup ${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json');
@@ -325,6 +341,24 @@ function DataSettings() {
           <div>Last backup: <strong>{d.meta.lastBackupAt ? fmtDate(d.meta.lastBackupAt.slice(0, 10)) : 'never'}</strong></div>
           <div className="muted">Your data stays in this browser on this device. To use it on another device, download a backup here and restore it there.</div>
         </div>
+      </Card>
+      <Card title="Sync across devices (optional)" testId="cloud-card" actions={<Badge tone={st.cloud === 'synced' ? 'sun' : st.cloud === 'error' ? 'orange' : undefined}>{st.cloud === 'off' ? 'Not set up' : st.cloud === 'signed-out' ? 'Signed out' : st.cloud === 'syncing' ? 'Syncing…' : st.cloud === 'synced' ? 'Synced' : 'Sync problem'}</Badge>}>
+        {!cloudConfigured ? (
+          <p className="small muted">Sync isn’t set up for this copy of the app, so everything stays in this browser. Whoever hosts the app can switch it on with a free Supabase project. The steps are in the README under “Sync across devices”. Until then, use backup and restore to move your data.</p>
+        ) : st.email ? (
+          <div className="stack">
+            <p className="small">Signed in as <strong>{st.email}</strong>.{st.lastSync ? ` Last synced at ${new Date(st.lastSync).toLocaleTimeString()}.` : ''} Changes sync a moment after you make them; for each section the newer copy wins.</p>
+            {st.cloudError && <Alert tone="warn">{st.cloudError} — your data is still saved on this device.</Alert>}
+            <div className="row wrap"><button className="btn" onClick={() => syncNow()}>Sync now</button><button className="btn ghost" onClick={() => signOut()}>Sign out</button></div>
+          </div>
+        ) : (
+          <form className="stack" onSubmit={async (e) => { e.preventDefault(); try { await signInWithEmail(email); ui.toast('Check your email for the sign-in link'); } catch (err) { ui.toast(err instanceof Error ? err.message : 'Sign-in failed', 'bad'); } }}>
+            <p className="small muted">Sign in with a one-time email link (open it in this same browser) to keep your phone and computer in sync. No password needed.</p>
+            {st.cloudError && <Alert tone="warn">{st.cloudError}</Alert>}
+            <Field label="Email"><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+            <div className="row end"><button className="btn primary" type="submit">Send sign-in link</button></div>
+          </form>
+        )}
       </Card>
       <Card title="Backup and restore">
         <div className="row wrap">
@@ -360,7 +394,7 @@ function DataSettings() {
             <button className="btn sm" onClick={async () => { if (await ui.confirm({ title: 'Restore default settings?', body: 'Your exam date, syllabus progress, logs, mocks and notes are not touched.', confirmLabel: 'Restore defaults' })) { A.restoreCycleDefaults(v.cycle.id); ui.toast('Default settings restored'); } }}>Restore defaults</button>
           </div>
           <div className="row wrap between">
-            <span className="small">Erase all data on this device and start again with the starter profile.</span>
+            <span className="small">Erase all data on this device and start again with the starter profile.{st.email ? ' Your synced cloud copy will be replaced too.' : ''}</span>
             <button className="btn sm danger" onClick={async () => {
               if (!(await ui.confirm({ title: 'Erase all data?', body: 'Every cycle, log, mock, note and setting on this device will be deleted. This cannot be undone unless you have a backup.', danger: true, confirmLabel: 'Continue' }))) return;
               if (!(await ui.confirm({ title: 'Are you sure?', body: 'Last check: erase everything?', danger: true, confirmLabel: 'Erase everything' }))) return;

@@ -9,6 +9,7 @@ import { parseOutline, toOutline } from './outline';
 import { findFreeSlot, planCatchUp, suggestSessions } from './planner';
 import { dueDateFor, suggestNext } from './revision';
 import { pickQuestions, scoreAttempt, scoreQuestion } from './scoring';
+import { isSample, sampleQuestions } from '../data/sampleQuestions';
 import { buildIndex, nodeSummary, topicCalc } from './syllabus';
 import { actualFor, targetsFor } from './targets';
 import type { BankQuestion, Session } from './types';
@@ -56,9 +57,26 @@ describe('syllabus', () => {
     const again = parseOutline(toOutline(nodes));
     expect(again.map((n) => [n.id, n.level, n.name, n.official])).toEqual(nodes.map((n) => [n.id, n.level, n.name, n.official]));
   });
-  it('non-EC papers start with General Aptitude only (no fake EC syllabus)', () => {
-    const ee = templateSyllabus('EE');
-    expect(ee.filter((n) => n.level === 'subject').map((n) => n.name)).toEqual(['General Aptitude']);
+  it('other papers get their own official syllabus plus GA, never the EC one', () => {
+    for (const p of ['EE', 'IN', 'CS', 'DA', 'ME', 'CE', 'CH', 'BM']) {
+      const nodes = templateSyllabus(p);
+      const idx = buildIndex(nodes);
+      const names = idx.subjects.map((n) => n.name);
+      expect(names[names.length - 1], p).toBe('General Aptitude');
+      expect(names.includes('Analog Circuits') && p !== 'EC', p).toBe(false);
+      expect(new Set(nodes.map((n) => n.id)).size, p).toBe(nodes.length);
+      expect(idx.topics.length, p).toBeGreaterThan(30);
+      expect(idx.topics.every((t) => t.parentId && idx.byId.get(t.parentId)?.level === 'chapter'), p).toBe(true);
+      expect(idx.subjects.some((s) => s.id === 'em'), p).toBe(p !== 'DA');
+    }
+    expect(templateSyllabus('OTHER').filter((n) => n.level === 'subject').map((n) => n.name)).toEqual(['General Aptitude']);
+  });
+  it('switching a cycle to a built-in syllabus keeps progress of shared topics', () => {
+    A.setTopicProgress('ga.verbal-ability.vocabulary', { status: 4 }, T);
+    A.loadBuiltInSyllabus('CS');
+    const v = view();
+    expect(v.idx.subjects.map((s) => s.name)).toContain('Algorithms');
+    expect(v.prog['ga.verbal-ability.vocabulary'].status).toBe(4);
   });
   it('progress is calculated from topic records', () => {
     const v = view();
@@ -130,6 +148,24 @@ describe('mock marking', () => {
     expect(questions.length).toBe(4);
     expect(shortBy['General Aptitude']).toBe(12);
     expect(shortBy['EC core subjects']).toBe(70);
+  });
+});
+
+describe('sample question pack', () => {
+  it('is labelled, linked to real syllabus topics, and every answer key scores full marks', () => {
+    const idx = view().idx;
+    const qs = sampleQuestions('EC', (id) => idx.byId.has(id));
+    expect(qs.length).toBe(18);
+    expect(qs.every((q) => isSample(q) && q.source.startsWith('Sample') && q.pyqYear === null)).toBe(true);
+    expect(qs.every((q) => q.topicId && idx.byId.get(q.topicId)?.level === 'topic' && q.chapterId === idx.byId.get(q.topicId)?.parentId)).toBe(true);
+    const P = { mcqPenalty1: 1 / 3, mcqPenalty2: 2 / 3, msqPenalty: 0, natPenalty: 0 };
+    const answers = Object.fromEntries(qs.map((q) => [q.id, { value: q.type === 'NAT' ? String(q.natMin) : q.correct, marked: false, visited: true, timeSec: 1 }]));
+    const r = scoreAttempt({ snapshot: qs, answers, pattern: P });
+    expect(r.score).toBe(r.maxScore);
+    expect(qs.filter((q) => q.type === 'MCQ').every((q) => q.correct.length === 1 && q.options.length === 4)).toBe(true);
+    // another paper only gets the General Aptitude part
+    const ga = sampleQuestions('CS', (id) => id.startsWith('ga'));
+    expect(ga.every((q) => q.subjectId === 'ga')).toBe(true);
   });
 });
 

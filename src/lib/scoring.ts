@@ -1,3 +1,8 @@
+/** Does a pattern section cover this subject? A section with no subjects listed takes every subject not listed elsewhere. */
+export function sectionHas(sec: { subjectIds: string[] }, subjectId: string, all: { subjectIds: string[] }[]): boolean {
+  return sec.subjectIds.length ? sec.subjectIds.includes(subjectId) : !all.some((s) => s.subjectIds.includes(subjectId));
+}
+
 import type { AnswerState, AttemptResult, BankQuestion, MockAttempt, MockPattern, QuestionResult } from './types';
 
 type Penalties = Pick<MockPattern, 'mcqPenalty1' | 'mcqPenalty2' | 'msqPenalty' | 'natPenalty'>;
@@ -75,7 +80,7 @@ export function pickQuestions(bank: BankQuestion[], opts: { type: 'full' | 'subj
     const out: BankQuestion[] = [];
     const used = new Set<string>();
     for (const sec of opts.pattern.sections) {
-      const pool = shuffle(bank.filter((q) => (sec.subjectIds.length ? sec.subjectIds.includes(q.subjectId) : !opts.pattern.sections.some((s) => s.subjectIds.includes(q.subjectId)))));
+      const pool = shuffle(bank.filter((q) => sectionHas(sec, q.subjectId, opts.pattern.sections)));
       let marks = 0;
       for (const q of pool) {
         if (marks + q.marks > sec.marks || used.has(q.id)) continue;

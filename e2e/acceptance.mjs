@@ -82,6 +82,22 @@ try {
   await page.waitForTimeout(200);
   check('Filtering topics works', (await page.locator('[data-testid^=topic-]').count()) === 1 && (await text('[data-testid^=topic-]')).includes('Nyquist plots'));
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByLabel('Subject').selectOption({ label: 'Control Systems' });
+  await page.getByLabel('Chapter').selectOption({ label: 'Stability' });
+  await page.waitForTimeout(150);
+  check('Subject and chapter filters work', (await page.locator('[data-testid^=topic-]').count()) === 3);
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByRole('button', { name: 'Add or edit topics', exact: true }).click();
+  await page.getByRole('button', { name: /^Engineering Mathematics ·/ }).click();
+  await page.getByRole('button', { name: /^Calculus ·/ }).click();
+  await page.getByRole('button', { name: 'Add topic to Calculus', exact: true }).click();
+  await modal().getByLabel('Name of the new topic').fill('Leibniz rule');
+  await tid('ask-ok').click(); await page.waitForTimeout(150);
+  await page.getByRole('button', { name: 'Rename Leibniz rule', exact: true }).click();
+  await modal().getByLabel('New name').fill('Leibniz integral rule');
+  await tid('ask-ok').click(); await page.waitForTimeout(150);
+  check('A custom topic can be added and renamed', (await page.locator('[data-testid^=topic-]', { hasText: 'Leibniz integral rule' }).count()) === 1);
+  await page.getByRole('button', { name: 'Done editing', exact: true }).click();
   await page.getByLabel('Show only').selectOption('revision');
   check('“Revision due” filter shows nothing before anything is due', (await page.locator('.empty').count()) === 1);
   await page.getByLabel('Show only').selectOption('');
@@ -180,8 +196,14 @@ try {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV', exact: true }).click()]);
   const csv = readFileSync(await dl.path(), 'utf8');
   check('Question records export to CSV', csv.includes('Control Systems') && csv.split('\n').length >= 3);
+  const csvFile = `${SHOTS}/import.csv`;
+  (await import('node:fs')).writeFileSync(csvFile, 'date,subject,chapter,topic,type,difficulty,attempted,correct,incorrect,time_min\n' + `${TODAY},Digital Circuits,Sequential Circuits,Counters,numerical,easy,8,6,2,15\n` + `${TODAY},Nonexistent Subject,,,mixed,easy,5,5,0,5\n`);
+  await page.locator('input[type=file]').setInputFiles(csvFile); await page.waitForTimeout(300);
+  const rep = await page.locator('.alert').first().innerText();
+  check('Question records import from CSV (bad rows are reported, not guessed)', rep.includes('Imported 1 record') && rep.includes('not found'), rep.slice(0, 80));
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await go('/targets');
-  check('Logged questions count toward the target', (await text('[data-testid=actual-questions]')) === '10');
+  check('Logged questions count toward the target', (await text('[data-testid=actual-questions]')) === '18');
   await go('/pyqs');
   await page.getByRole('button', { name: 'Log PYQs', exact: true }).click();
   await modal().getByLabel('Subject').selectOption({ label: 'Engineering Mathematics' });
@@ -327,6 +349,40 @@ try {
   await go('/');
   check('Official date, once added, drives the countdown', (await text('[data-testid=countdown]')).includes('Official exam date: 6 Feb 2028'));
 
+  await go('/settings');
+  await page.getByLabel('Study hours per day').fill('5');
+  await tid('save-exam').click(); await page.waitForTimeout(200);
+  await go('/');
+  check('Study hours can be changed', (await text('[data-testid=countdown]')).includes('5h a day'));
+
+  // ───────── Sample questions & a full mock ─────────
+  await go('/mocks');
+  await page.getByRole('tab', { name: /Question bank/ }).click();
+  await tid('add-samples').click(); await page.waitForTimeout(200);
+  check('Labelled sample questions can be added', (await page.locator('[data-testid=bank-item]', { hasText: 'Sample' }).count()) === 18);
+  await page.getByRole('tab', { name: 'Take a test', exact: true }).click();
+  await tid('start-test').click(); await confirmOk(); await page.waitForTimeout(500);
+  const qCount = await page.locator('.palette .pal').count();
+  check('A full-length mock is built section by section from the bank', qCount >= 18, `${qCount} questions`);
+  await tid('submit-test').click(); await tid('confirm-submit').click(); await page.waitForTimeout(500);
+  check('An unanswered paper scores 0 (no marks invented)', (await text('[data-testid=result-score]')).startsWith('Score 0 /'));
+  await go('/mocks'); await page.getByRole('tab', { name: /Question bank/ }).click();
+  await page.getByRole('button', { name: 'Remove sample questions', exact: true }).click(); await confirmOk();
+  check('Sample questions can be removed in one click', (await page.locator('[data-testid=bank-item]', { hasText: 'Sample' }).count()) === 0 && (await page.locator('[data-testid=bank-item]').count()) === 3);
+
+  // ───────── Changing the paper ─────────
+  await go('/settings'); await page.getByRole('tab', { name: 'Syllabus', exact: true }).click();
+  await page.getByLabel('Built-in syllabus').selectOption('IN');
+  await page.getByRole('button', { name: 'Use this syllabus', exact: true }).click(); await confirmOk(); await page.waitForTimeout(300);
+  await go('/syllabus');
+  const inSyl = await page.locator('main').innerText();
+  check('The paper can be changed to another built-in syllabus', inSyl.includes('Instrumentation') || inSyl.includes('Sensors and Industrial Instrumentation'));
+  await go('/settings'); await page.getByRole('tab', { name: 'Syllabus', exact: true }).click();
+  await page.getByLabel('Built-in syllabus').selectOption('EC');
+  await page.getByRole('button', { name: 'Use this syllabus', exact: true }).click(); await confirmOk(); await page.waitForTimeout(300);
+  await go('/syllabus');
+  check('…and back to EC, with earlier topic progress kept', (await text('[data-testid=subject-pct-nss]')) === '8%');
+
   // ───────── Multiple cycles ─────────
   await go('/syllabus');
   const done2028 = (await text('[data-testid=syl-completion]')).match(/(\d+) of/)[1];
@@ -342,14 +398,14 @@ try {
   check('Unfinished/completed topics were carried forward, not invented', (await text('[data-testid=syl-completion]')).includes(`${done2028} of`), done2028);
   await page.locator('.sidebar select').selectOption({ label: 'GATE 2028 EC' }); await page.waitForTimeout(300);
   await go('/practice');
-  check('Switching back shows the 2028 records', (await text('[data-testid=q-total]')).includes('16'));
+  check('Switching back shows the 2028 records', (await text('[data-testid=q-total]')).includes('24'));
 
   // ───────── Backup & restore ─────────
   await go('/settings'); await page.getByRole('tab', { name: 'Backup & data', exact: true }).click();
   const [bk] = await Promise.all([page.waitForEvent('download'), tid('backup').click()]);
   const backupPath = await bk.path();
   const json = JSON.parse(readFileSync(backupPath, 'utf8'));
-  check('JSON backup contains everything', json.app === 'gate-prep-tracker' && json.data.cycles.length === 2 && json.data.questionLogs.length === 2 && json.data.formulas.length === 1);
+  check('JSON backup contains everything', json.app === 'gate-prep-tracker' && json.data.cycles.length === 2 && json.data.questionLogs.length === 3 && json.data.formulas.length === 1);
   await page.getByRole('button', { name: 'Erase all data', exact: true }).click(); await confirmOk(); await confirmOk(); await page.waitForTimeout(400);
   await go('/practice');
   check('Erase all data asks twice and clears records', (await text('[data-testid=q-total]')).startsWith('Questions 0'));
@@ -358,12 +414,12 @@ try {
   await tid('restore-confirm').click(); await page.waitForTimeout(400);
   await page.reload(); await page.waitForTimeout(700);
   await go('/practice');
-  check('Restoring the backup brings everything back (after refresh too)', (await text('[data-testid=q-total]')).includes('16'));
+  check('Restoring the backup brings everything back (after refresh too)', (await text('[data-testid=q-total]')).includes('24'));
 
   // ───────── Analytics ─────────
   await go('/progress');
   const prog = await page.locator('main').innerText();
-  check('Analytics page uses saved records', prog.includes('Your Progress') && (await page.locator('[data-testid=an-questions]').innerText()).includes('16'));
+  check('Analytics page uses saved records', prog.includes('Your Progress') && (await page.locator('[data-testid=an-questions]').innerText()).includes('24'));
 
   // ───────── Every page loads; responsive layouts ─────────
   const pages = ['/', '/timetable', '/targets', '/study-log', '/syllabus', '/practice', '/pyqs', '/mocks', '/revision', '/mistakes', '/formulas', '/notes', '/calendar', '/progress', '/cycles', '/settings', '/welcome'];
@@ -392,7 +448,7 @@ try {
   await p3.getByLabel('Examination year').fill('2030');
   await p3.locator('main select').first().selectOption('EE');
   await p3.locator('input[type=date]').fill('2030-02-02');
-  check('Onboarding warns that only EC has a built-in syllabus', (await p3.locator('main').innerText()).includes('built in for EC only'));
+  check('Onboarding says the EE syllabus is built in', (await p3.locator('main').innerText()).includes('The EE syllabus is built in'));
   await p3.getByRole('button', { name: 'Next', exact: true }).click();
   await p3.getByRole('radio', { name: /Repeater/ }).click();
   await p3.getByRole('button', { name: 'Next', exact: true }).click();
@@ -406,7 +462,9 @@ try {
   await p3.getByRole('button', { name: 'Finish and go to dashboard', exact: true }).click(); await p3.waitForTimeout(500);
   const h3 = (await p3.getByTestId('countdown').innerText()).replace(/\s+/g, ' ');
   check('Onboarding sets up another student’s own exam (GATE 2030 EE, 2.5h a day)', h3.includes('GATE 2030 EE') && h3.includes('2.5h a day') && h3.includes('2 Feb 2030'), h3.slice(0, 120));
-  check('Another paper gets General Aptitude only (no pretend EC syllabus)', (await (await p3.goto(BASE + '#/syllabus'), p3.waitForTimeout(400), p3.locator('.tree-subject').count())) === 1);
+  await p3.goto(BASE + '#/syllabus'); await p3.waitForTimeout(400);
+  const eeSyl = await p3.locator('main').innerText();
+  check('Another paper gets its own official syllabus (never the EC one)', eeSyl.includes('Power Systems') && eeSyl.includes('General Aptitude') && !eeSyl.includes('Analog Circuits'));
   check('Onboarding daily targets are applied', (await (await p3.goto(BASE + '#/targets'), p3.waitForTimeout(300), p3.getByTestId('target-questions').innerText())).includes('Planned 30'));
   await p3.goto(BASE + '#/timetable'); await p3.waitForTimeout(300);
   await p3.getByRole('tab', { name: 'Suggest a plan', exact: true }).click();
@@ -442,6 +500,20 @@ try {
   await p2.clock.fastForward('01:05'); await p2.waitForTimeout(800);
   check('A test submits itself when time runs out', p2.url().includes('/mocks/result/') && (await p2.locator('main').innerText()).includes('automatically'));
   await ctx2.close();
+
+  // works offline after the first visit
+  const ctx4 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p4 = await ctx4.newPage();
+  await p4.goto(BASE + '#/'); await p4.waitForTimeout(800);
+  await p4.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((r) => setTimeout(r, 800))));
+  await p4.reload(); await p4.waitForTimeout(800);
+  await ctx4.setOffline(true);
+  await p4.reload().catch(() => {});
+  const offlineOk = await p4.getByText('days to go').first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  check('The app opens with no internet connection (after the first visit)', offlineOk);
+  await p4.goto(BASE + '#/syllabus'); await p4.waitForTimeout(600);
+  check('…and its pages work offline too', (await p4.locator('.tree-subject').count()) === 9);
+  await ctx4.close();
 
   check('No errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (e) {

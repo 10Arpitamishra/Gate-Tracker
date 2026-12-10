@@ -4,7 +4,7 @@
  */
 import { addDays, nextPeriod, periodStart, todayStr } from '../lib/dates';
 import {
-  dailyTargetsToRecurring, makeCycle, newId, suggestedMilestones, templateSyllabus, type CycleInput,
+  dailyTargetsToRecurring, defaultMockPattern, makeCycle, newId, suggestedMilestones, templateSyllabus, type CycleInput,
 } from '../lib/defaults';
 import { parseOutline } from '../lib/outline';
 import { nowRoundedMin, sessionMinutes, sessionsFromTemplate, suggestSessions, type CatchUpProposal } from '../lib/planner';
@@ -218,6 +218,29 @@ export function deleteNode(id: string) {
     progress: { ...d.progress, [cid]: prog },
   });
 }
+/**
+ * Switch the active cycle to the built-in syllabus of a paper. Topics with the same id keep their progress;
+ * topics the student added are kept when their parent still exists.
+ */
+export function loadBuiltInSyllabus(paper: string): number {
+  const d = getData();
+  const cid = activeId();
+  const fresh = templateSyllabus(paper);
+  const ids = new Set(fresh.map((n) => n.id));
+  const custom = (d.syllabus[cid] ?? []).filter((n) => n.custom && !ids.has(n.id));
+  const keep: SyllabusNode[] = [];
+  const all = new Set(ids);
+  for (let pass = 0; pass < 4; pass++) for (const n of custom) if (!all.has(n.id) && (!n.parentId || all.has(n.parentId))) { keep.push(n); all.add(n.id); }
+  const nodes = [...fresh, ...keep];
+  // progress of topics not in the new syllabus is kept, so switching back restores it
+  const subjects = nodes.filter((n) => n.level === 'subject');
+  setCollections({
+    syllabus: { ...d.syllabus, [cid]: nodes },
+    cycles: d.cycles.map((c) => (c.id === cid ? { ...c, subjectPriority: Object.fromEntries(subjects.map((s) => [s.id, c.subjectPriority[s.id] ?? 2])) as Cycle['subjectPriority'], mockPattern: c.paper === paper ? c.mockPattern : defaultMockPattern(paper) } : c)),
+  });
+  return fresh.length;
+}
+
 export function importSyllabus(text: string, mode: 'append' | 'replace') {
   const d = getData();
   const cid = activeId();

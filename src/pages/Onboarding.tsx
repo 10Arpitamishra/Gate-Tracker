@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Alert, Field, NumInput } from '../components/ui';
 import { useUI } from '../components/UIContext';
 import { isValidISO } from '../lib/dates';
-import { PAPERS } from '../lib/defaults';
+import { PAPERS, hasBuiltInSyllabus } from '../lib/defaults';
 import type { DailyTargetDefaults, Level, PlanningPreference, Strategy } from '../lib/types';
 import { applyOnboarding, updateProfile } from '../store/actions';
 
@@ -85,7 +85,9 @@ export default function Onboarding() {
             </Field>
             <Field label="Examination date" hint="Your target date. You can add the official date later." className="wide"><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           </div>
-          {paper !== 'EC' && <Alert tone="info">The full syllabus is built in for EC only. For {paper} you start with General Aptitude, then add or import your paper’s syllabus in Syllabus or Settings.</Alert>}
+          {paper !== 'EC' && (hasBuiltInSyllabus(paper)
+            ? <Alert tone="info">The {paper} syllabus is built in, condensed from the official GATE 2026 syllabus. EC has the most detailed breakdown (with subtopics). You can add your own topics any time.</Alert>
+            : <Alert tone="info">There’s no built-in syllabus for this paper. You start with General Aptitude, then add or import your paper’s syllabus in Syllabus or Settings.</Alert>)}
         </>}
         {step === 1 && <Choice value={level} options={LEVELS} onChange={setLevel} />}
         {step === 2 && <>
